@@ -6079,7 +6079,8 @@ window.game = this;
               model.updateMatrixWorld(true);
               const size = new THREE.Vector3();
               new THREE.Box3().setFromObject(model).getSize(size);
-              const targetH = 3.0;
+              // Ceiling is ceilH (6.4m); make clerk almost as tall as ceiling (6.1m)
+              const targetH = 6.1;
               if (size.y > 1e-4) model.scale.multiplyScalar(targetH / size.y);
               model.updateMatrixWorld(true);
               const center = new THREE.Vector3();
@@ -6089,17 +6090,28 @@ window.game = this;
               model.updateMatrixWorld(true);
               const box = new THREE.Box3().setFromObject(model);
               model.position.y += y0 - box.min.y;
+              // Position directly behind the cash register desk (register desk is at x=12, z=-20)
               model.position.x += 12;
-              model.position.z += -14;
+              model.position.z += -18.7;
               model.rotation.y = 0;
               atticGroup.add(model);
+
+              // Play floating animation if present
+              if (gltf.animations && gltf.animations.length > 0) {
+                this.giftShopClerkMixer = new THREE.AnimationMixer(model);
+                gltf.animations.forEach((clip) => {
+                  const action = this.giftShopClerkMixer.clipAction(clip);
+                  action.play();
+                });
+              }
+
               this.colliders.push({
                 type: 'box',
                 floor: fl,
                 minX: 12 - size.x / 2 * (targetH / size.y),
                 maxX: 12 + size.x / 2 * (targetH / size.y),
-                minZ: -14 - size.z / 2 * (targetH / size.y),
-                maxZ: -14 + size.z / 2 * (targetH / size.y),
+                minZ: -18.7 - size.z / 2 * (targetH / size.y),
+                maxZ: -18.7 + size.z / 2 * (targetH / size.y),
                 minY: y0,
                 maxY: y0 + targetH,
                 isWall: true
@@ -6645,6 +6657,9 @@ window.game = this;
     }
 
     updateGiftShopProducts(delta) {
+      if (this.giftShopClerkMixer) {
+        this.giftShopClerkMixer.update(delta);
+      }
       const products = this.giftShopProducts;
       if (!products || !products.length) return;
       if (this.playerFloor !== CONFIG.ATTIC_FLOOR) return;
