@@ -6093,7 +6093,7 @@ window.game = this;
               // Position directly behind the cash register desk (register desk is at x=12, z=-20)
               // Rotated +PI/2 so character faces North
               model.position.x += 11.5;
-              model.position.z += -19.5;
+              model.position.z += -17.0;
               model.rotation.y = Math.PI / 2;
               atticGroup.add(model);
 
@@ -6114,8 +6114,8 @@ window.game = this;
                 floor: fl,
                 minX: 11.5 - clerkW / 2,
                 maxX: 11.5 + clerkW / 2,
-                minZ: -19.5 - clerkD / 2,
-                maxZ: -19.5 + clerkD / 2,
+                minZ: -17.0 - clerkD / 2,
+                maxZ: -17.0 + clerkD / 2,
                 minY: y0,
                 maxY: y0 + targetH,
                 isWall: true
