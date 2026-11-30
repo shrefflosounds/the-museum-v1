@@ -6092,8 +6092,8 @@ window.game = this;
               model.position.y += y0 - box.min.y;
               // Position directly behind the cash register desk (register desk is at x=12, z=-20)
               // Rotated +PI/2 so character faces North
-              model.position.x += 12;
-              model.position.z += -18.0;
+              model.position.x += 11.5;
+              model.position.z += -19.0;
               model.rotation.y = Math.PI / 2;
               atticGroup.add(model);
 
@@ -6112,10 +6112,10 @@ window.game = this;
               this.colliders.push({
                 type: 'box',
                 floor: fl,
-                minX: 12 - clerkW / 2,
-                maxX: 12 + clerkW / 2,
-                minZ: -18.0 - clerkD / 2,
-                maxZ: -18.0 + clerkD / 2,
+                minX: 11.5 - clerkW / 2,
+                maxX: 11.5 + clerkW / 2,
+                minZ: -19.0 - clerkD / 2,
+                maxZ: -19.0 + clerkD / 2,
                 minY: y0,
                 maxY: y0 + targetH,
                 isWall: true
