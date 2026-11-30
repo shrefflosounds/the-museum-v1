@@ -6091,9 +6091,10 @@ window.game = this;
               const box = new THREE.Box3().setFromObject(model);
               model.position.y += y0 - box.min.y;
               // Position directly behind the cash register desk (register desk is at x=12, z=-20)
+              // Rotated -PI/2 so character faces North (-Z, toward customer/entrance) rather than East
               model.position.x += 12;
-              model.position.z += -18.7;
-              model.rotation.y = 0;
+              model.position.z += -18.0;
+              model.rotation.y = -Math.PI / 2;
               atticGroup.add(model);
 
               // Play floating animation if present
@@ -6105,13 +6106,16 @@ window.game = this;
                 });
               }
 
+              // Rotated dimensions: width is along X (size.z scaled), depth is along Z (size.x scaled)
+              const clerkW = size.z * (targetH / size.y);
+              const clerkD = size.x * (targetH / size.y);
               this.colliders.push({
                 type: 'box',
                 floor: fl,
-                minX: 12 - size.x / 2 * (targetH / size.y),
-                maxX: 12 + size.x / 2 * (targetH / size.y),
-                minZ: -18.7 - size.z / 2 * (targetH / size.y),
-                maxZ: -18.7 + size.z / 2 * (targetH / size.y),
+                minX: 12 - clerkW / 2,
+                maxX: 12 + clerkW / 2,
+                minZ: -18.0 - clerkD / 2,
+                maxZ: -18.0 + clerkD / 2,
                 minY: y0,
                 maxY: y0 + targetH,
                 isWall: true
