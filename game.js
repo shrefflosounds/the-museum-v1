@@ -6068,6 +6068,45 @@ window.game = this;
             }, (err) => console.warn('Could not load Cash-Register.glb:', err));
           })
           .catch((err) => console.warn('Could not load Cash-Register.glb:', err));
+
+        // Gift shop clerk standing behind the cash register
+        fetch(`assets/models/giftshopclerk.glb?v=${cacheKey}`)
+          .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.arrayBuffer(); })
+          .then((buffer) => {
+            const loader = new THREE.GLTFLoader();
+            loader.parse(buffer, '', (gltf) => {
+              const model = gltf.scene;
+              model.updateMatrixWorld(true);
+              const size = new THREE.Vector3();
+              new THREE.Box3().setFromObject(model).getSize(size);
+              const targetH = 3.0;
+              if (size.y > 1e-4) model.scale.multiplyScalar(targetH / size.y);
+              model.updateMatrixWorld(true);
+              const center = new THREE.Vector3();
+              new THREE.Box3().setFromObject(model).getCenter(center);
+              model.position.x -= center.x;
+              model.position.z -= center.z;
+              model.updateMatrixWorld(true);
+              const box = new THREE.Box3().setFromObject(model);
+              model.position.y += y0 - box.min.y;
+              model.position.x += 12;
+              model.position.z += -14;
+              model.rotation.y = 0;
+              atticGroup.add(model);
+              this.colliders.push({
+                type: 'box',
+                floor: fl,
+                minX: 12 - size.x / 2 * (targetH / size.y),
+                maxX: 12 + size.x / 2 * (targetH / size.y),
+                minZ: -14 - size.z / 2 * (targetH / size.y),
+                maxZ: -14 + size.z / 2 * (targetH / size.y),
+                minY: y0,
+                maxY: y0 + targetH,
+                isWall: true
+              });
+            }, (err) => console.warn('Could not load giftshopclerk.glb:', err));
+          })
+          .catch((err) => console.warn('Could not load giftshopclerk.glb:', err));
       } finally {
         this.scene.add = rootSceneAdd;
       }
