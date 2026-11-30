@@ -10370,12 +10370,41 @@ window.game = this;
       clerk.stareWeight += (clerk.targetStareWeight - clerk.stareWeight) * Math.min(1.0, delta * 2.0);
 
       // Animation mixer update
+      // IMPORTANT: Restore any bones whose quaternions we modified procedurally on the previous
+      // frame BEFORE clerk.mixer.update(delta) runs. Three.js PropertyMixer.apply() skips calling
+      // binding.setValue() whenever a track's keyframe values do not change between frames
+      // (such as hand.L and hand.R in the 'idle' clip, which have 2 identical keyframes).
+      // Without restoring the mixer's pre-procedural quaternion first, multiplying a delta
+      // quaternion onto bone.quaternion accumulates infinitely frame after frame!
+      const b = clerk.bones;
+      if (b && clerk._savedMixerQuats) {
+        const sq = clerk._savedMixerQuats;
+        for (const k in sq) {
+          if (b[k]) b[k].quaternion.copy(sq[k]);
+        }
+      }
+
       if (clerk.mixer) {
         clerk.mixer.update(delta);
       }
 
+      // Snapshot the clean mixer-evaluated quaternions before procedural posing
+      if (b) {
+        if (!clerk._savedMixerQuats) {
+          clerk._savedMixerQuats = {};
+        }
+        const sq = clerk._savedMixerQuats;
+        const poseBones = ['spine', 'chest', 'head', 'shoulder.L', 'upperArm.L', 'lowerArm.L', 'hand.L', 'shoulder.R', 'upperArm.R', 'lowerArm.R', 'hand.R'];
+        for (let i = 0; i < poseBones.length; i++) {
+          const bk = poseBones[i];
+          if (b[bk]) {
+            if (!sq[bk]) sq[bk] = new THREE.Quaternion();
+            sq[bk].copy(b[bk].quaternion);
+          }
+        }
+      }
+
       // Procedural bone posing:
-      const b = clerk.bones;
       const lw = clerk.leanWeight;
       const sw = clerk.stareWeight;
 
@@ -10846,8 +10875,8 @@ window.game = this;
 
       const bell = this.clerkDeskBell;
       const now = performance.now();
-      // Detect rapid repeated ringing: was the previous ring within 1.5 s?
-      const rapidRing = bell ? (now - (bell.lastRingTime || 0) < 1500) : false;
+      // Detect rapid repeated ringing: was the previous ring within 2.5 s?
+      const rapidRing = bell ? (now - (bell.lastRingTime || 0) < 2500) : false;
       if (bell) {
         bell.lastRingTime = now;
         bell.ringCount = (bell.ringCount || 0) + 1;
@@ -10857,15 +10886,18 @@ window.game = this;
       if (!clerk) return;
 
       // Only count toward the stare-down threshold if the player is ringing rapidly.
-      // A slow ring resets the counter so a single occasional ring never triggers it.
-      if (rapidRing) {
+      // Once REem8 is already in STARE_DOWN or SMACK_ATTACK, keep counting up toward the smack
+      // as long as the player hasn't waited out the full 5.5s stare-down cooldown.
+      const inStareWindow = (clerk.state === 'STARE_DOWN' || clerk.state === 'SMACK_ATTACK');
+      if (rapidRing || inStareWindow) {
         clerk.bellPesterCount = (clerk.bellPesterCount || 0) + 1;
       } else {
         clerk.bellPesterCount = 1;
       }
 
-      // 30th rapid ring: REem8 snaps and delivers a heavy smack across the counter!
-      if (clerk.bellPesterCount >= 30) {
+      // 20th rapid ring (or 12 more rings while he is staring you down):
+      // REem8 snaps and delivers a heavy smack across the counter!
+      if (clerk.bellPesterCount >= 20) {
         clerk.bellPesterCount = 8; // Reset down to stare-down threshold after smacking
         clerk.state = 'SMACK_ATTACK';
         clerk.stateTimer = 1.10;
@@ -10881,7 +10913,12 @@ window.game = this;
         return;
       }
 
-      // Only trigger the stare-down on the 8th rapid bell ring:
+      // If a smack swing is currently in progress, do not let another bell press cancel it!
+      if (clerk.state === 'SMACK_ATTACK' && clerk.smackTimer > 0) {
+        return;
+      }
+
+      // Trigger the stare-down on the 8th rapid bell ring:
       // Reacting to the player's annoying ringing of the bell, by slowly leaning in and staring at them,
       // clearly bothered, using the counter ledge as support while leaning in.
       if (clerk.bellPesterCount >= 8) {
