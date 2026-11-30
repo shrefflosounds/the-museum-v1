@@ -6091,10 +6091,10 @@ window.game = this;
               const box = new THREE.Box3().setFromObject(model);
               model.position.y += y0 - box.min.y;
               // Position directly behind the cash register desk (register desk is at x=12, z=-20)
-              // Rotated -PI/2 so character faces North (-Z, toward customer/entrance) rather than East
+              // Rotated +PI/2 so character faces North
               model.position.x += 12;
               model.position.z += -18.0;
-              model.rotation.y = -Math.PI / 2;
+              model.rotation.y = Math.PI / 2;
               atticGroup.add(model);
 
               // Play floating animation if present
