@@ -10075,11 +10075,29 @@ window.game = this;
       clerk.stateTimer -= delta;
 
       if (clerk.state === 'SMACK_ATTACK') {
-        clerk.targetStareWeight = 0.0;
-        clerk.targetLeanWeight = 1.0;
+        clerk.targetStareWeight = 1.0;
+        clerk.targetLeanWeight = 0.0;
+        clerk.leanInWeight = 1.0;
         clerk.targetX = 0.0;
-        clerk.targetZ = clerk.counterZ - 0.55;
+        clerk.targetZ = clerk.counterZ - 0.65;
         clerk.targetRotY = Math.PI;
+
+        const dxS = clerk.targetX - clerk.x;
+        const dzS = clerk.targetZ - clerk.z;
+        const distS = Math.hypot(dxS, dzS);
+        if (distS > 0.02) {
+          const stepS = Math.min(distS, clerk.moveSpeed * 2.2 * delta);
+          clerk.x += (dxS / distS) * stepS;
+          clerk.z += (dzS / distS) * stepS;
+        } else {
+          clerk.x = clerk.targetX;
+          clerk.z = clerk.targetZ;
+        }
+        if (clerk.actions['idle'] && clerk.currentAction !== 'idle') {
+          if (clerk.actions[clerk.currentAction]) clerk.actions[clerk.currentAction].fadeOut(0.15);
+          clerk.actions['idle'].reset().fadeIn(0.15).play();
+          clerk.currentAction = 'idle';
+        }
 
         if (clerk.smackTimer > 0) {
           clerk.smackTimer = Math.max(0, clerk.smackTimer - delta);
@@ -10088,8 +10106,9 @@ window.game = this;
           if (!clerk.hasDeliveredSmack && clerk.smackTimer <= 0.35) {
             clerk.hasDeliveredSmack = true;
             const pDist = Math.hypot(pPos.x - clerk.x, pPos.z - clerk.z);
-            // If player is close to the desk, smack hits and damages player
-            if (this.playerFloor === 0 && pDist < 3.2) {
+            const bDist = this.clerkDeskBell ? Math.hypot(pPos.x - this.clerkDeskBell.worldPos.x, pPos.z - this.clerkDeskBell.worldPos.z) : pDist;
+            // If player is close to the desk or bell, smack hits and damages player
+            if (this.playerFloor === 0 && (pDist < 3.6 || bDist < 2.6)) {
               const smackDmg = 20;
               this.health = Math.max(0, this.health - smackDmg);
               this.updateHud();
@@ -10111,7 +10130,7 @@ window.game = this;
 
               // Disorienting camera jolt / knockback from smack
               this.playerPitch += (Math.random() - 0.5) * 0.30;
-              this.playerYaw += 0.35; // Head turned by the slap
+              this.playerYaw += 0.45; // Head turned by the slap
               this.showSystemNotification('REem8: "That is enough."', 3500);
 
               if (this.health <= 0) {
@@ -10147,6 +10166,7 @@ window.game = this;
           clerk.stateTimer = 5.0 + Math.random() * 4.0;
           clerk.targetStareWeight = 0.0;
           clerk.targetLeanWeight = 0.0;
+          clerk.leanInWeight = 0.0;
           clerk.targetX = 0.0;
           clerk.targetZ = clerk.counterZ;
         } else {
@@ -10328,12 +10348,14 @@ window.game = this;
       clerk.group.position.z = clerk.z;
 
       // Facing / rotation logic: when at counter and player is nearby, look towards player
-      if ((clerk.state === 'LEAN_COUNTER' || clerk.state === 'IDLE_COUNTER' || clerk.state === 'STARE_DOWN') && isPlayerNear) {
+      if ((clerk.state === 'LEAN_COUNTER' || clerk.state === 'IDLE_COUNTER' || clerk.state === 'STARE_DOWN' || clerk.state === 'SMACK_ATTACK') && isPlayerNear) {
         const toPx = pPos.x - clerk.x;
         const toPz = pPos.z - clerk.z;
         const lookAngle = Math.atan2(toPx, toPz);
         const diff = Math.atan2(Math.sin(lookAngle - Math.PI), Math.cos(lookAngle - Math.PI));
-        const maxAngle = clerk.state === 'STARE_DOWN' ? 0.95 : 0.65;
+        // Keep torso facing mostly squared to the counter during STARE_DOWN / SMACK_ATTACK
+        // so both palms stay planted over the mahogany counter top while head lookAt tracks the player.
+        const maxAngle = (clerk.state === 'STARE_DOWN' || clerk.state === 'SMACK_ATTACK') ? 0.25 : 0.65;
         const clampedDiff = Math.max(-maxAngle, Math.min(maxAngle, diff));
         clerk.targetRotY = Math.PI + clampedDiff;
       }
@@ -10358,122 +10380,141 @@ window.game = this;
       const sw = clerk.stareWeight;
 
       if (b) {
-        // 1. Tired Elbows Resting Over Counter Pose:
-        // Torso tilts comfortably forward. Arms hang naturally at animation base;
-        // the stare-down block below lifts and plants them on the ledge.
-        if (lw > 0.01) {
-          if (b['spine']) {
-            b['spine'].rotation.x += 0.32 * lw;
-          }
-          if (b['chest']) {
-            b['chest'].rotation.x += 0.25 * lw;
-          }
+        if (!clerk._deltaQuats) {
+          clerk._deltaQuats = {
+            spine: new THREE.Quaternion(),
+            chest: new THREE.Quaternion(),
+            shoulderR: new THREE.Quaternion(),
+            upperArmL: new THREE.Quaternion(),
+            lowerArmL: new THREE.Quaternion(),
+            handL: new THREE.Quaternion(),
+            upperArmR: new THREE.Quaternion(),
+            lowerArmR: new THREE.Quaternion(),
+            handR: new THREE.Quaternion()
+          };
+        }
+        const dq = clerk._deltaQuats;
+        const euler = clerk._tmpEuler || (clerk._tmpEuler = new THREE.Euler());
 
-          // Neck & head pitch is handled by the look-at aiming below (no fixed upward tilt).
+        // Compute Counter Smack Attack weights (Right Arm horizontal strike across counter)
+        let sWeight = 0;
+        let sWindup = 0;
+        if (clerk.smackTimer > 0) {
+          const smackDur = 0.70;
+          const sp = 1.0 - (clerk.smackTimer / smackDur); // 0.0 -> 1.0
+          if (sp < 0.28) {
+            sWindup = Math.sin((sp / 0.28) * (Math.PI / 2));
+          } else if (sp < 0.62) {
+            sWeight = Math.sin(((sp - 0.28) / 0.34) * Math.PI);
+          } else {
+            const ret = (sp - 0.62) / 0.38;
+            sWeight = Math.max(0, (1.0 - ret) * 0.25);
+          }
         }
 
-        // 2. Both Hands Firmly Planted on Counter (Stare Down Pose on 8th rapid bell ring):
-        // Torso leans forward over the counter, arms extend and lock flat with palms planted
-        // on the mahogany ledge (Y=0.905, Z=7.97), no jittering fingers, unblinking glare.
-        // Uses quaternion multiplication on top of the running animation track so that when
-        // sw fades down to 0 it blends smoothly back to the idle/walk pose with ZERO T-pose glitch!
-        if (sw > 0.005) {
-          if (!clerk._deltaQuats) {
-            clerk._deltaQuats = {
-              spine: new THREE.Quaternion(),
-              chest: new THREE.Quaternion(),
-              upperArmL: new THREE.Quaternion(),
-              lowerArmL: new THREE.Quaternion(),
-              handL: new THREE.Quaternion(),
-              upperArmR: new THREE.Quaternion(),
-              lowerArmR: new THREE.Quaternion(),
-              handR: new THREE.Quaternion()
-            };
-          }
-          const dq = clerk._deltaQuats;
-          const euler = clerk._tmpEuler || (clerk._tmpEuler = new THREE.Euler());
-
-          // Torso tilt forward
+        // 1. Tired Elbows Resting Over Counter Pose (when not in STARE_DOWN):
+        if (lw > 0.01 && sw <= 0.005 && sWindup === 0 && sWeight === 0) {
           if (b['spine']) {
-            euler.set(0.32 * sw, 0, 0, 'XYZ');
+            euler.set(0.32 * lw, 0, 0, 'XYZ');
             dq.spine.setFromEuler(euler);
             b['spine'].quaternion.multiply(dq.spine);
           }
           if (b['chest']) {
-            euler.set(0.26 * sw, 0, 0, 'XYZ');
+            euler.set(0.25 * lw, 0, 0, 'XYZ');
+            dq.chest.setFromEuler(euler);
+            b['chest'].quaternion.multiply(dq.chest);
+          }
+        }
+
+        // 2. Both Hands Firmly Planted Flat on Counter (Stare Down Pose on 8th rapid bell ring)
+        //    + 3. REem8 Counter Smack Attack Animation (on 30th rapid bell ring):
+        // Uses quaternion multiplication on top of the running animation track because AnimationMixer
+        // writes directly to bone.quaternion every frame (mutating bone.rotation has no effect on
+        // un-animated bones and causes gimbal-lock twirling when combined with mixer quaternions).
+        if (sw > 0.005 || sWindup > 0 || sWeight > 0) {
+          // While right arm winds up and smacks, smoothly release right arm's stare-down brace
+          // while keeping the left hand firmly planted on the counter for support.
+          const rStare = sw * Math.max(0.0, 1.0 - (sWindup + sWeight) * 1.25);
+          const torsoLean = Math.max(sw, lw * 0.8);
+
+          // Torso tilt forward + horizontal whip twist during smack
+          if (b['spine']) {
+            euler.set(
+              0.32 * torsoLean + 0.08 * sWeight,
+              (-0.18 * sWindup) + (0.28 * sWeight),
+              0,
+              'XYZ'
+            );
+            dq.spine.setFromEuler(euler);
+            b['spine'].quaternion.multiply(dq.spine);
+          }
+          if (b['chest']) {
+            euler.set(
+              0.26 * torsoLean + 0.10 * sWeight,
+              (-0.22 * sWindup) + (0.35 * sWeight),
+              0,
+              'XYZ'
+            );
             dq.chest.setFromEuler(euler);
             b['chest'].quaternion.multiply(dq.chest);
           }
 
-          // Left Arm -> Palm planted on counter ledge (Y=0.905, Z=7.97)
-          if (b['upperArm.L']) {
-            euler.set(0.95 * sw, -0.15 * sw, -0.05 * sw, 'XYZ');
-            dq.upperArmL.setFromEuler(euler);
-            b['upperArm.L'].quaternion.multiply(dq.upperArmL);
-          }
-          if (b['lowerArm.L']) {
-            euler.set(0.55 * sw, 0, 0, 'XYZ');
-            dq.lowerArmL.setFromEuler(euler);
-            b['lowerArm.L'].quaternion.multiply(dq.lowerArmL);
-          }
-          if (b['hand.L']) {
-            euler.set(0.20 * sw, -0.20 * sw, 0, 'XYZ');
-            dq.handL.setFromEuler(euler);
-            b['hand.L'].quaternion.multiply(dq.handL);
+          // Left Arm -> Palm pronated and planted flat on counter top (Y=0.918, Z=7.87, palm normal=[0,-1,0])
+          if (sw > 0.005) {
+            if (b['upperArm.L']) {
+              euler.set(1.03 * sw, -0.05 * sw, 0.14 * sw, 'XYZ');
+              dq.upperArmL.setFromEuler(euler);
+              b['upperArm.L'].quaternion.multiply(dq.upperArmL);
+            }
+            if (b['lowerArm.L']) {
+              euler.set(0.63 * sw, 0.25 * sw, 0, 'XYZ');
+              dq.lowerArmL.setFromEuler(euler);
+              b['lowerArm.L'].quaternion.multiply(dq.lowerArmL);
+            }
+            if (b['hand.L']) {
+              euler.set(0, 0.85 * sw, -0.07 * sw, 'XYZ');
+              dq.handL.setFromEuler(euler);
+              b['hand.L'].quaternion.multiply(dq.handL);
+            }
           }
 
-          // Right Arm -> Symmetrical palm planted on counter ledge (Y=0.905, Z=7.97)
+          // Right Shoulder twist during windup/strike
+          if ((sWindup > 0 || sWeight > 0) && b['shoulder.R']) {
+            euler.set(0, (0.20 * sWindup) - (0.30 * sWeight), 0, 'XYZ');
+            dq.shoulderR.setFromEuler(euler);
+            b['shoulder.R'].quaternion.multiply(dq.shoulderR);
+          }
+
+          // Right Arm -> Planted flat on counter in STARE_DOWN, or cocked high & whipped across counter in SMACK_ATTACK
           if (b['upperArm.R']) {
-            euler.set(0.95 * sw, 0.15 * sw, 0.05 * sw, 'XYZ');
+            euler.set(
+              1.05 * rStare + 1.25 * sWindup + 1.95 * sWeight,
+              0.05 * rStare + 0.35 * sWindup - 0.10 * sWeight,
+              -0.14 * rStare - 1.15 * sWindup - 0.80 * sWeight,
+              'XYZ'
+            );
             dq.upperArmR.setFromEuler(euler);
             b['upperArm.R'].quaternion.multiply(dq.upperArmR);
           }
           if (b['lowerArm.R']) {
-            euler.set(0.55 * sw, 0, 0, 'XYZ');
+            euler.set(
+              0.65 * rStare + 0.90 * sWindup + 0.10 * sWeight,
+              -0.25 * rStare,
+              0,
+              'XYZ'
+            );
             dq.lowerArmR.setFromEuler(euler);
             b['lowerArm.R'].quaternion.multiply(dq.lowerArmR);
           }
           if (b['hand.R']) {
-            euler.set(0.20 * sw, 0.20 * sw, 0, 'XYZ');
+            euler.set(
+              0,
+              -0.85 * rStare - 0.35 * sWeight,
+              0.04 * rStare,
+              'XYZ'
+            );
             dq.handR.setFromEuler(euler);
             b['hand.R'].quaternion.multiply(dq.handR);
-          }
-        }
-
-        // 3. REem8 Counter Smack Attack Animation (Right Arm horizontal strike across counter):
-        if (clerk.smackTimer > 0) {
-          const smackDur = 0.70;
-          const sp = 1.0 - (clerk.smackTimer / smackDur); // 0.0 -> 1.0
-          let sWeight = 0;
-          let sWindup = 0;
-          if (sp < 0.28) {
-            sWindup = Math.sin((sp / 0.28) * (Math.PI / 2));
-          } else if (sp < 0.60) {
-            sWeight = Math.sin(((sp - 0.28) / 0.32) * Math.PI);
-          } else {
-            const ret = (sp - 0.60) / 0.40;
-            sWeight = Math.max(0, (1.0 - ret) * 0.25);
-          }
-
-          if (b['chest']) {
-            b['chest'].rotation.x += 0.35 * (sWindup + sWeight);
-            b['chest'].rotation.y += (-0.25 * sWindup) + (0.45 * sWeight);
-          }
-          if (b['shoulder.R']) {
-            b['shoulder.R'].rotation.y += (0.30 * sWindup) - (0.50 * sWeight);
-          }
-          if (b['upperArm.R']) {
-            // Windup lifts arm high and back; strike whips across the counter
-            b['upperArm.R'].rotation.z += (0.65 * sWindup) - (0.75 * sWeight);
-            b['upperArm.R'].rotation.y += (-0.45 * sWindup) + (1.10 * sWeight);
-            b['upperArm.R'].rotation.x += (-0.35 * sWindup) - (0.40 * sWeight);
-          }
-          if (b['lowerArm.R']) {
-            b['lowerArm.R'].rotation.y += (0.40 * sWindup) + (0.70 * sWeight);
-          }
-          if (b['hand.R']) {
-            b['hand.R'].rotation.y += (0.60 * sWeight);
-            b['hand.R'].rotation.z += (-0.40 * sWeight);
           }
         }
 
@@ -10481,8 +10522,16 @@ window.game = this;
         if (clerk.hitReactionTimer > 0) {
           clerk.hitReactionTimer -= delta;
           const flinch = Math.sin((clerk.hitReactionTimer / 0.45) * Math.PI);
-          if (b['chest']) b['chest'].rotation.x -= 0.35 * flinch;
-          if (b['head']) b['head'].rotation.x -= 0.45 * flinch;
+          if (b['chest']) {
+            euler.set(-0.35 * flinch, 0, 0, 'XYZ');
+            dq.chest.setFromEuler(euler);
+            b['chest'].quaternion.multiply(dq.chest);
+          }
+          if (b['head']) {
+            euler.set(-0.45 * flinch, 0, 0, 'XYZ');
+            dq.spine.setFromEuler(euler);
+            b['head'].quaternion.multiply(dq.spine);
+          }
         }
 
         // Only aim the head at the player when the clerk is stationed at the counter
@@ -10822,10 +10871,12 @@ window.game = this;
         clerk.stateTimer = 1.10;
         clerk.smackTimer = 0.70;
         clerk.hasDeliveredSmack = false;
-        clerk.targetStareWeight = 0.0;
-        clerk.targetLeanWeight = 1.0;
+        clerk.targetStareWeight = 1.0;
+        clerk.stareWeight = 1.0;
+        clerk.targetLeanWeight = 0.0;
+        clerk.leanInWeight = 1.0;
         clerk.targetX = 0.0;
-        clerk.targetZ = clerk.counterZ - 0.55; // Step right up to the ledge
+        clerk.targetZ = clerk.counterZ - 0.65; // Step right up to the ledge
         clerk.targetRotY = Math.PI;
         return;
       }
