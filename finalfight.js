@@ -49,6 +49,7 @@
       this.quirkCooldown = rand(5, 10);
       this.attack = null;          // { target, kind, t, struck }
       this.statueCooldowns = new Map();
+      this.curatorStrikeCooldown = 0;
       this.jump = null;            // ballistic jump state
       this.roamGoal = null;
       this.roamPause = 0;
@@ -422,11 +423,17 @@
     // ------------------------------------------------------------------ threats
     _curatorThreat() {
       const g = this.g;
+      if (this.curatorStrikeCooldown > 0) return null;
       if (!g.smittyEnabled || !g.smittyMesh || !g.smittyPos) return null;
       if (g.smittyState === 'DEAD' || g.smittyState === 'RESPAWNING') return null;
       if (g.smittyFloor !== this.floor && g.smittyFloor !== g.playerFloor) return null;
       const dSelf = this._dist2D(this.pos, g.smittyPos);
       const dPlayer = this._dist2D(g.playerPos, g.smittyPos);
+      if (g.isCuratorFrenzyActive && g.isCuratorFrenzyActive()) {
+        if (g.smittyFloor === this.floor && (dPlayer < 14 || dSelf < 11)) return g.smittyPos;
+        if (g.smittyFloor === g.playerFloor && dPlayer < 13) return g.smittyPos;
+        return null;
+      }
       if (g.smittyFloor === this.floor && (dSelf < 28 || dPlayer < 24)) return g.smittyPos;
       if (g.smittyFloor === g.playerFloor && dPlayer < 18) return g.smittyPos;
       return null;
@@ -487,7 +494,24 @@
       const dir = new THREE.Vector3(dx / d, 0, dz / d);
       const hit = new THREE.Vector3(g.smittyPos.x, g.smittyPos.y + 1.4, g.smittyPos.z);
       g.smittyHasBeenShot = true;
-      g.damageSmitty((g.smittyHp || CONFIG_SMITTY_HP()) + 999, hit, dir);
+      if (g.isCuratorFrenzyActive && g.isCuratorFrenzyActive()) {
+        g.damageSmitty(60, hit, dir);
+        if (g.smittyState !== 'DEAD') {
+          for (let i = 0; i < 8; i++) {
+            g.smittyPos.x += dir.x * 0.4;
+            g.smittyPos.z += dir.z * 0.4;
+            g.resolveCollisions(g.smittyPos, 0.40, g.smittyFloor, g.smittyPos.y, 2.35);
+          }
+          if (g.smittyMesh) {
+            g.smittyMesh.position.set(g.smittyPos.x, g.smittyPos.y + 0.05, g.smittyPos.z);
+          }
+          g.smittyStunTimer = 1.4;
+          g.smittyPath = [];
+        }
+        this.curatorStrikeCooldown = 5.5;
+      } else {
+        g.damageSmitty((g.smittyHp || CONFIG_SMITTY_HP()) + 999, hit, dir);
+      }
     }
 
     // ------------------------------------------------------------------ main update
@@ -560,6 +584,7 @@
       this.roamCooldown -= delta;
       this.leadCooldown -= delta;
       this.quirkCooldown -= delta;
+      if (this.curatorStrikeCooldown > 0) this.curatorStrikeCooldown -= delta;
 
       // ---------------- attack resolution (wind-up -> strike -> recover)
       if (this.attack) {

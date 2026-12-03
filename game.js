@@ -832,20 +832,31 @@
       heelOsc.stop(now + 0.10);
     }
 
-    playSmittyFootstep(distance, soundFloor = null) {
-      if (!this.ctx || distance > 24) return;
-      if (soundFloor !== null && soundFloor !== undefined && soundFloor !== this.playerFloor) return;
-      const atten = Math.max(0, 1 - distance / 24);
-      const vol = atten * atten * 0.45; // Gentle muffled footfall to prevent repetitive thumping
-      if (this.playCustom('smitty_footstep.wav', null, vol)) return;
+    playSmittyFootstep(distance, soundFloor = null, isFrenzy = false) {
+      const maxDist = isFrenzy ? 36 : 24;
+      if (!this.ctx || distance > maxDist) return;
+      let floorScale = 1.0;
+      if (soundFloor !== null && soundFloor !== undefined) {
+        const floorDiff = Math.abs(soundFloor - this.playerFloor);
+        if (isFrenzy) {
+          if (floorDiff > 1) return;
+          if (floorDiff === 1) floorScale = 0.35;
+        } else if (floorDiff !== 0) {
+          return;
+        }
+      }
+      const atten = Math.max(0, 1 - distance / maxDist);
+      const vol = atten * atten * (isFrenzy ? 0.85 : 0.45) * floorScale;
+      const rate = isFrenzy ? 0.84 : 1.0;
+      if (this.playCustom('smitty_footstep.wav', null, vol, rate)) return;
       if (!this.noiseBuffer) return;
       const now = this.ctx.currentTime;
 
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(68, now);
-      osc.frequency.exponentialRampToValueAtTime(22, now + 0.14);
+      osc.frequency.setValueAtTime(isFrenzy ? 58 : 68, now);
+      osc.frequency.exponentialRampToValueAtTime(isFrenzy ? 18 : 22, now + 0.14);
 
       gain.gain.setValueAtTime(vol, now);
       gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.15);
@@ -1033,18 +1044,36 @@
       this.playLockdownDisengaged();
     }
 
-    playSmittyGrowl(soundFloor = null) {
+    playSmittyGrowl(soundFloor = null, isFrenzy = false) {
       if (!this.ctx) return;
-      if (soundFloor !== null && soundFloor !== undefined && soundFloor !== this.playerFloor) return;
+      if (soundFloor !== null && soundFloor !== undefined) {
+        const floorDiff = Math.abs(soundFloor - this.playerFloor);
+        if (isFrenzy ? floorDiff > 1 : floorDiff !== 0) return;
+      }
       const nowAudio = performance.now() / 1000;
-      if (this.lastGrowlTime && (nowAudio - this.lastGrowlTime < 4.0)) return;
+      const cooldown = isFrenzy ? 2.4 : 4.0;
+      if (this.lastGrowlTime && (nowAudio - this.lastGrowlTime < cooldown)) return;
       this.lastGrowlTime = nowAudio;
-      const customSrc = this.playCustom('smitty_growl.wav', null, 1.20);
+      const customSrc = this.playCustom(
+        'smitty_growl.wav',
+        null,
+        isFrenzy ? 1.55 : 1.20,
+        isFrenzy ? 0.76 : 1.0
+      );
       if (customSrc) {
         this.activeMonsterSources.push(customSrc);
         customSrc.onended = () => {
           this.activeMonsterSources = this.activeMonsterSources.filter(s => s !== customSrc);
         };
+        if (isFrenzy) {
+          const undertone = this.playCustom('smitty_growl.wav', null, 0.90, 0.58);
+          if (undertone) {
+            this.activeMonsterSources.push(undertone);
+            undertone.onended = () => {
+              this.activeMonsterSources = this.activeMonsterSources.filter(s => s !== undertone);
+            };
+          }
+        }
         return;
       }
       if (!this.noiseBuffer) return;
@@ -1055,26 +1084,76 @@
 
       const filter = this.ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.setValueAtTime(160, now);
-      filter.frequency.exponentialRampToValueAtTime(75, now + 0.65);
-      filter.Q.value = 3.5;
+      filter.frequency.setValueAtTime(isFrenzy ? 125 : 160, now);
+      filter.frequency.exponentialRampToValueAtTime(isFrenzy ? 48 : 75, now + (isFrenzy ? 0.85 : 0.65));
+      filter.Q.value = isFrenzy ? 4.5 : 3.5;
 
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.45, now + 0.08); // Boosted by +60% (from 0.28)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+      gain.gain.linearRampToValueAtTime(isFrenzy ? 0.68 : 0.45, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (isFrenzy ? 0.9 : 0.7));
 
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.masterGain);
       if (this.reverbNode) gain.connect(this.reverbNode);
-      src.start(now, 0, 0.75);
+      src.start(now, 0, isFrenzy ? 0.95 : 0.75);
+
+      if (isFrenzy) {
+        const rumble = this.ctx.createOscillator();
+        const rGain = this.ctx.createGain();
+        rumble.type = 'sawtooth';
+        rumble.frequency.setValueAtTime(58, now);
+        rumble.frequency.exponentialRampToValueAtTime(28, now + 0.85);
+        rGain.gain.setValueAtTime(0.001, now);
+        rGain.gain.linearRampToValueAtTime(0.26, now + 0.06);
+        rGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+        rumble.connect(rGain);
+        rGain.connect(this.masterGain);
+        if (this.reverbNode) rGain.connect(this.reverbNode);
+        rumble.start(now);
+        rumble.stop(now + 0.92);
+      }
     }
 
-    playJumpscareStinger() {
+    playSmittyFrenzyAwaken() {
+      if (!this.ctx) return;
+      const growlSrc = this.playCustom('smitty_growl.wav', null, 1.65, 0.64);
+      if (growlSrc) {
+        this.activeMonsterSources.push(growlSrc);
+        growlSrc.onended = () => {
+          this.activeMonsterSources = this.activeMonsterSources.filter(s => s !== growlSrc);
+        };
+      }
+      const stingerSrc = this.playCustom('jumpscare_stinger.wav', null, 1.35, 0.82);
+      if (stingerSrc) {
+        this.activeMonsterSources.push(stingerSrc);
+        stingerSrc.onended = () => {
+          this.activeMonsterSources = this.activeMonsterSources.filter(s => s !== stingerSrc);
+        };
+      }
+      try {
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(72, now);
+        osc.frequency.exponentialRampToValueAtTime(26, now + 1.8);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.62, now + 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 1.85);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        if (this.reverbNode) gain.connect(this.reverbNode);
+        osc.start(now);
+        osc.stop(now + 1.9);
+      } catch (e) {}
+    }
+
+    playJumpscareStinger(cooldownSec = 12.0) {
       if (!this.ctx) return;
       const nowAudio = performance.now() / 1000;
-      if (this.lastStingerAudioTime && (nowAudio - this.lastStingerAudioTime < 12.0)) return;
+      if (this.lastStingerAudioTime && (nowAudio - this.lastStingerAudioTime < cooldownSec)) return;
       this.lastStingerAudioTime = nowAudio;
       const customSrc = this.playCustom('jumpscare_stinger.wav', null, 1.52);
       if (customSrc) {
@@ -1440,7 +1519,24 @@
       ATTACK_RANGE: 2.1,
       ATTACK_DAMAGE: 30,
       ATTACK_COOLDOWN: 1.2,
-      MAX_HP: 100
+      MAX_HP: 100,
+      FRENZY: {
+        HUNT_SPEED: 8.1,
+        CHASE_SPEED: 8.5,
+        LUNGE_SPEED: 9.1,
+        LUNGE_DURATION: 1.4,
+        LUNGE_COOLDOWN: 5.5,
+        DETECT_RANGE: 62.0,
+        ATTACK_RANGE: 2.55,
+        ATTACK_DAMAGE: 40,
+        ATTACK_COOLDOWN: 0.78,
+        MAX_HP: 160,
+        SENSE_INTERVAL: 2.2,
+        CORPSE_HOLD_TIME: 4.5,
+        CORPSE_FADE_TIME: 1.5,
+        RESPAWN_TIME: 6.0,
+        RELOCATE_NO_LOS_TIME: 9.0
+      }
     }
   };
 
@@ -4680,6 +4776,21 @@
 
       this.smittyEnabled = true;
       this.smittyHasBeenShot = false;
+      this.smittyFrenzyActivated = false;
+      this.smittyFrenzySenseTimer = 0;
+      this.smittyFrenzyLungeTimer = 0;
+      this.smittyFrenzyLungeCooldown = 0;
+      this.smittyFrenzyNoLosTimer = 0;
+      this.smittyFrenzyHeadTwitchTimer = 0;
+      this.smittyFrenzyHeadTwitchAngle = 0;
+      this.smittyFrenzyHeadPitchJerk = 0;
+      this.smittyFrenzyLight = null;
+      this.smittyMaterials = [];
+      this.smittyCameraShake = 0;
+      this.smittyTerrorLevel = 0;
+      this.smittyFrenzyPrevSawPlayer = false;
+      this.remoteCuratorFrenzy = false;
+      this._terrorVignetteActive = false;
       // Sanctuary Farmer NPC: calm wandering NPC in the nature saferoom/sanctuary
       this.sanctuaryFarmer = null;
       this.sanctuaryFarmerGroup = null;
@@ -4828,9 +4939,22 @@
         winTime: document.getElementById('win-time')
       };
 
-            window.testRelicCutscene = () => {
+      window.testRelicCutscene = () => {
         this.relicsCollected = CONFIG.TOTAL_RELICS;
         this.unsealExitDoors();
+      };
+      window.testCuratorFrenzy = () => {
+        this.relicsCollected = CONFIG.TOTAL_RELICS;
+        this.exitUnlocked = true;
+        this.exitDoorsOpening = true;
+        if (this.exitDoorCollider) {
+          this.exitDoorCollider.minX = 0;
+          this.exitDoorCollider.maxX = 0;
+        }
+        if (this.finalFight && !this.finalFight.active) {
+          this.finalFight.spawn();
+        }
+        this.activateCuratorFrenzy();
       };
       window.playAllRelicsFoundCutscene = () => this.playAllRelicsFoundCutscene(false);
 window.game = this;
@@ -23246,6 +23370,7 @@ window.game = this;
             this.smittyMesh.scale.set(1.2, 1.2, 1.2);
 
             this.smittyBones = {};
+            this.smittyMaterials = [];
             this.smittyXrayGroup = new THREE.Group();
             this.smittyXrayGroup.visible = this.isSmittyXray;
 
@@ -23288,6 +23413,11 @@ window.game = this;
                   const optimizeMat = (m) => {
                     const cloned = m.clone();
                     cloned.side = THREE.FrontSide;
+                    this.smittyMaterials.push({
+                      mat: cloned,
+                      baseEmissive: cloned.emissive ? cloned.emissive.getHex() : null,
+                      baseEmissiveIntensity: cloned.emissiveIntensity !== undefined ? cloned.emissiveIntensity : 0
+                    });
                     return cloned;
                   };
                   if (Array.isArray(child.material)) {
@@ -23341,6 +23471,11 @@ window.game = this;
 
             this.smittyMesh.add(this.smittyXrayGroup);
 
+            this.smittyFrenzyLight = new THREE.PointLight(0xff1018, 0, 12.5, 1.6);
+            this.smittyFrenzyLight.position.set(0, 1.72, 0.35);
+            this.smittyFrenzyLight.visible = false;
+            this.smittyMesh.add(this.smittyFrenzyLight);
+
             this.scene.add(this.smittyMesh);
 
             this.smittyMixer = new THREE.AnimationMixer(this.smittyMesh);
@@ -23387,13 +23522,17 @@ window.game = this;
       this.pickNextPatrolNode();
     }
 
-    playSmittyAnimation(name, duration = 0.25) {
-      if (!this.smittyActions[name] || this.currentActionName === name) return;
+    playSmittyAnimation(name, duration = 0.25, timeScale = 1.0) {
+      if (!this.smittyActions[name]) return;
+      if (this.currentActionName === name) {
+        this.smittyActions[name].setEffectiveTimeScale(timeScale);
+        return;
+      }
       const prev = this.smittyActions[this.currentActionName];
       const next = this.smittyActions[name];
 
       next.reset();
-      next.setEffectiveTimeScale(1);
+      next.setEffectiveTimeScale(timeScale);
       next.setEffectiveWeight(1);
       next.play();
 
@@ -25844,6 +25983,9 @@ window.game = this;
               this.isPlayingCutscene = false;
               if (this.finalFight) {
                 this.finalFight.spawn();
+                if (this.isCuratorFrenzyActive()) {
+                  this.activateCuratorFrenzy();
+                }
               }
 
               if (this.audio && !this.isGameOver && !this.isVictory && !this.isPaused) {
@@ -26594,8 +26736,14 @@ window.game = this;
       const bobY = isMoving ? Math.sin(this.headBobTimer) * bobAmp : 0;
       const thirdPerson = this.isThirdPersonView();
       if (!thirdPerson) {
-        this.camera.position.set(this.playerPos.x, this.playerPos.y + bobY + this.jumpOffset, this.playerPos.z);
-        this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+        let shakeX = 0, shakeY = 0, shakeRoll = 0;
+        if (this.smittyCameraShake > 0.0005 && !this.isSpectatorMode) {
+          shakeX = (Math.random() - 0.5) * this.smittyCameraShake;
+          shakeY = (Math.random() - 0.5) * this.smittyCameraShake;
+          shakeRoll = (Math.random() - 0.5) * this.smittyCameraShake * 0.7;
+        }
+        this.camera.position.set(this.playerPos.x + shakeX, this.playerPos.y + bobY + this.jumpOffset + shakeY, this.playerPos.z);
+        this.camera.rotation.set(this.playerPitch, this.playerYaw, shakeRoll, 'YXZ');
       }
       this.updatePlayerCharacter(delta, isMoving);
       if (thirdPerson) this.updateThirdPersonCamera(delta);
@@ -28321,16 +28469,155 @@ window.game = this;
       }, 1100);
     }
 
+    isCuratorFrenzyActive() {
+      if (!this.smittyEnabled) return false;
+      if (this.remoteCuratorFrenzy) return true;
+      return !!(
+        this.relicsCollected >= CONFIG.TOTAL_RELICS &&
+        this.finalFight &&
+        this.finalFight.active
+      );
+    }
+
+    clearCuratorFrenzyEffects() {
+      this.smittyCameraShake = 0;
+      this.smittyTerrorLevel = 0;
+      if (this.smittyFrenzyLight) {
+        this.smittyFrenzyLight.intensity = 0;
+        this.smittyFrenzyLight.visible = false;
+      }
+      if (this.smittyMaterials && this.smittyMaterials.length > 0) {
+        for (let i = 0; i < this.smittyMaterials.length; i++) {
+          const entry = this.smittyMaterials[i];
+          if (entry && entry.mat && entry.mat.emissive && entry.baseEmissive !== null) {
+            entry.mat.emissive.setHex(entry.baseEmissive);
+            if (entry.mat.emissiveIntensity !== undefined) {
+              entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+            }
+          }
+        }
+      }
+      if (this._terrorVignetteActive && this.dom && this.dom.vignetteOverlay) {
+        this.dom.vignetteOverlay.style.display = '';
+        this.dom.vignetteOverlay.style.background = '';
+        this.dom.vignetteOverlay.style.opacity = '';
+        this._terrorVignetteActive = false;
+      }
+    }
+
+    relocateSmittyForFrenzyAmbush(preferSameFloor = true) {
+      if (!this.navNodes || this.navNodes.length === 0) return;
+      if (!this.navGrid) this.buildObstacleGrid();
+      const targetFloor = (this.playerFloor === CONFIG.ATTIC_FLOOR)
+        ? 3
+        : (preferSameFloor ? this.playerFloor : Math.max(0, this.playerFloor - 1));
+      const roomNodes = this.navNodes.filter(
+        (n) => n.floor >= 0 && n.floor < CONFIG.NUM_FLOORS &&
+               !n.tag.includes('Mid') && !n.tag.includes('Stair') && !n.tag.includes('stair') &&
+               !n.tag.includes('door') && !n.tag.includes('portal') && !n.tag.includes('Base') &&
+               !n.tag.includes('ext')
+      );
+      if (roomNodes.length === 0) return;
+
+      const sameFloorNodes = roomNodes.filter((n) => n.floor === targetFloor);
+      let candidates = sameFloorNodes.filter((n) => {
+        const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+        return d >= 18 && d <= 34 && !this.gridLOS(targetFloor, this.playerPos, n);
+      });
+      if (candidates.length === 0) {
+        candidates = sameFloorNodes.filter((n) => {
+          const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+          return d >= 16 && d <= 40;
+        });
+      }
+      if (candidates.length === 0) {
+        const fallbackFloor = Math.max(0, targetFloor - 1);
+        candidates = roomNodes.filter((n) => n.floor === fallbackFloor);
+      }
+      if (candidates.length === 0) {
+        candidates = roomNodes.filter((n) => Math.abs(n.floor - targetFloor) <= 1);
+      }
+      const pool = candidates.length > 0 ? candidates : roomNodes;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+      this.smittyFloor = chosen.floor;
+      this.smittyStairState = { active: null, baseFloor: chosen.floor };
+      this.smittyPos.set(chosen.x, chosen.floor * CONFIG.FLOOR_HEIGHT, chosen.z);
+      this.smittyPath = [];
+      this.smittyPathIndex = 0;
+      this.smittyPathGoalId = -1;
+      this.smittyFallAngle = 0;
+      this.smittyStuckTimer = 0;
+
+      if (this.smittyBones) {
+        if (this.smittyBones['LeftUpperArm']) this.smittyBones['LeftUpperArm'].rotation.set(0, 0, 0);
+        if (this.smittyBones['RightUpperArm']) this.smittyBones['RightUpperArm'].rotation.set(0, 0, 0);
+        if (this.smittyBones['LeftLowerArm']) this.smittyBones['LeftLowerArm'].rotation.set(0, 0, 0);
+        if (this.smittyBones['RightLowerArm']) this.smittyBones['RightLowerArm'].rotation.set(0, 0, 0);
+      }
+      if (this.smittyMaterials && this.smittyMaterials.length > 0) {
+        for (let i = 0; i < this.smittyMaterials.length; i++) {
+          const entry = this.smittyMaterials[i];
+          if (entry && entry.mat) {
+            entry.mat.transparent = false;
+            entry.mat.opacity = 1.0;
+          }
+        }
+      }
+      if (this.smittyMesh) {
+        this.smittyMesh.position.copy(this.smittyPos);
+        this.smittyMesh.position.y += 0.05;
+        this.smittyMesh.rotation.set(0, 0, 0);
+        this.smittyMesh.visible = this.isSmittyXray ? true : (this.smittyFloor === this.playerFloor);
+      }
+    }
+
+    activateCuratorFrenzy() {
+      if (!this.smittyEnabled || this.smittyFrenzyActivated) return;
+      this.smittyFrenzyActivated = true;
+      this.smittyFrenzySenseTimer = 0;
+      this.smittyFrenzyLungeCooldown = 2.5;
+      this.smittyFrenzyLungeTimer = 0;
+      this.smittyFrenzyNoLosTimer = 0;
+
+      if (
+        this.smittyState === 'DEAD' ||
+        this.smittyState === 'RESPAWNING' ||
+        Math.abs(this.smittyFloor - this.playerFloor) >= 2
+      ) {
+        this.relocateSmittyForFrenzyAmbush(true);
+      }
+
+      this.smittyHp = CONFIG.SMITTY.FRENZY.MAX_HP;
+      this.smittyStunTimer = 0;
+      this.smittyHasBeenShot = true;
+
+      if (this.playerFloor === CONFIG.ATTIC_FLOOR) {
+        this.lastKnownPlayerPos.set(8, 3 * CONFIG.FLOOR_HEIGHT, -30);
+        this.lastKnownPlayerFloor = 3;
+      } else {
+        this.lastKnownPlayerPos.copy(this.playerPos);
+        this.lastKnownPlayerFloor = this.playerFloor;
+      }
+      this.timeSincePlayerSeen = 0;
+      this.enterSmittyChase('frenzy');
+      if (this.audio && this.audio.playSmittyFrenzyAwaken) {
+        this.audio.playSmittyFrenzyAwaken();
+      }
+      this.showSystemNotification('THE CURATOR IS ENRAGED — ESCAPE!', 4500);
+    }
+
     damageSmitty(amount, hitPoint = null, shotDir = null) {
-      this.audio.playSmittyGrowl(this.smittyFloor);
+      const isFrenzy = this.isCuratorFrenzyActive();
+      this.audio.playSmittyGrowl(this.smittyFloor, isFrenzy);
       this.smittyHp -= amount;
 
-      // Smitty only freezes/stuns upon the very first shot
+      // Smitty only freezes/stuns upon the very first shot (barely flinches when enraged)
       if (!this.smittyHasBeenShot) {
         this.smittyHasBeenShot = true;
-        this.smittyStunTimer = 1.2;
+        this.smittyStunTimer = isFrenzy ? 0.10 : 1.2;
       } else {
-        this.smittyStunTimer = 0;
+        this.smittyStunTimer = isFrenzy ? 0.08 : 0;
       }
 
       const bloodOrigin = hitPoint || new THREE.Vector3(this.smittyPos.x, this.smittyPos.y + 1.35, this.smittyPos.z);
@@ -28364,34 +28651,42 @@ window.game = this;
           1.45
         );
       } else {
+        if (isFrenzy && this.playerFloor !== CONFIG.ATTIC_FLOOR) {
+          this.lastKnownPlayerPos.copy(this.playerPos);
+          this.lastKnownPlayerFloor = this.playerFloor;
+          this.timeSincePlayerSeen = 0;
+        }
         this.enterSmittyChase('damage');
       }
     }
 
     enterSmittyChase(triggerType = 'sight') {
+      const isFrenzy = this.isCuratorFrenzyActive();
       const wasInChase = (this.smittyState === 'CHASE');
       this.smittyState = 'CHASE';
-      this.smittyChaseMinDuration = 4.5; // Stay locked in chase for at least 4.5 seconds to prevent rapid flickering
-      this.playSmittyAnimation('Run');
+      this.smittyChaseMinDuration = isFrenzy ? 8.0 : 4.5; // Stay locked in chase to prevent rapid flickering
+      this.playSmittyAnimation('Run', 0.18, isFrenzy ? 1.45 : 1.0);
 
       const now = performance.now() / 1000;
       if (!this.lastChaseStingerTime) this.lastChaseStingerTime = 0;
 
       // Only play the intense jumpscare stinger if transitioning into CHASE
-      // AND enforce a 15-second cooldown so rapid re-acquiring / re-locking never repeats the stinger
-      if (!wasInChase && (now - this.lastChaseStingerTime > 15.0)) {
+      // AND enforce cooldown so rapid re-acquiring / re-locking never repeats the stinger
+      const stingerCd = isFrenzy ? 8.0 : 15.0;
+      if (!wasInChase && (now - this.lastChaseStingerTime > stingerCd)) {
         this.lastChaseStingerTime = now;
-        this.audio.playJumpscareStinger();
-      } else if (!wasInChase && (now - (this.lastChaseGrowlTime || 0) > 6.0)) {
+        this.audio.playJumpscareStinger(stingerCd);
+      } else if (!wasInChase && (now - (this.lastChaseGrowlTime || 0) > (isFrenzy ? 3.5 : 6.0))) {
         this.lastChaseGrowlTime = now;
-        this.audio.playSmittyGrowl(this.smittyFloor);
+        this.audio.playSmittyGrowl(this.smittyFloor, isFrenzy);
       }
     }
 
     checkSmittyVision() {
       if (this.isSpectatorMode) return false;
       if (this.playerFloor === CONFIG.ATTIC_FLOOR) return false;
-      const isChase = (this.smittyState === 'CHASE');
+      const isFrenzy = this.isCuratorFrenzyActive();
+      const isChase = (this.smittyState === 'CHASE') || isFrenzy;
       const isStairSmitty = this.isInStairwell(this.smittyPos);
       const isStairPlayer = this.isInStairwell(this.playerPos);
       const isNearStairSmitty = isStairSmitty || this.isNearStairwell(this.smittyPos);
@@ -28403,13 +28698,13 @@ window.game = this;
         const vertDist = Math.abs(playerFootY - this.smittyPos.y);
 
         if (isChase) {
-          // In CHASE: tenaciously track the player up/down the stairs!
+          // In CHASE / Frenzy: tenaciously track the player up/down the stairs!
           // Stairwells have open shafts allowing vertical line of sight across all floors
           if (isStairSmitty && isStairPlayer) {
-            if (vertDist > 15.0) return false; // Full 4-story stair shaft tracking
+            if (vertDist > (isFrenzy ? 18.0 : 15.0)) return false;
           } else if (isNearStairSmitty && isNearStairPlayer) {
             // One is on landing/approach doorway, one is on flight
-            if (vertDist > 6.0) return false;
+            if (vertDist > (isFrenzy ? 8.0 : 6.0)) return false;
           } else {
             // Different floors separated by solid floor slabs and not in/at stairwell
             return false;
@@ -28440,9 +28735,16 @@ window.game = this;
       
       // Dynamic stealth vision range:
       // Base detection range is lowered by 27% to 29.2m for stealth when patrolling.
-      // BUT WHEN IN CHASE, detection is massively elevated so Smitty stays locked onto prey!
+      // BUT WHEN IN CHASE or FRENZY, detection is massively elevated so Smitty stays locked onto prey!
       let maxRange = CONFIG.SMITTY.DETECT_RANGE;
-      if (isChase) {
+      if (isFrenzy) {
+        maxRange = CONFIG.SMITTY.FRENZY.DETECT_RANGE;
+        if (this.flashlightOn) {
+          maxRange = 76.0;
+        } else if (this.isCrouching) {
+          maxRange = 52.0;
+        }
+      } else if (isChase) {
         maxRange = 54.0;
         if (this.flashlightOn) {
           maxRange = 68.0;
@@ -28517,15 +28819,16 @@ window.game = this;
     alertSmittySound(soundPos, soundFloor, radius, isImmediateChase = false) {
       if (this.isSpectatorMode || this.smittyState === 'DEAD' || this.smittyState === 'RESPAWNING' || !this.gameStarted) return;
       if (soundFloor === CONFIG.ATTIC_FLOOR) return;
+      const isFrenzy = this.isCuratorFrenzyActive();
 
-      // Smitty CANNOT hear or detect sounds from another floor unless he is ALREADY in CHASE
-      if (soundFloor !== this.smittyFloor && this.smittyState !== 'CHASE') {
+      // Smitty CANNOT hear or detect sounds from another floor unless he is ALREADY in CHASE or Frenzy
+      if (soundFloor !== this.smittyFloor && this.smittyState !== 'CHASE' && !isFrenzy) {
         return;
       }
 
-      // Wall acoustic obstruction: solid museum walls (like bathroom or gallery walls) block footstep sounds.
-      // Only gunshots (isImmediateChase = true) penetrate walls!
-      if (!isImmediateChase && soundFloor === this.smittyFloor) {
+      // Wall acoustic obstruction: solid museum walls block footstep sounds normally,
+      // but gunshots (isImmediateChase) and Enraged Frenzy Curator penetrate walls!
+      if (!isImmediateChase && !isFrenzy && soundFloor === this.smittyFloor) {
         const hasAcousticLOS = this.hasClearNavPath(soundPos, this.smittyPos, soundFloor, 0.05);
         if (!hasAcousticLOS) {
           // Footsteps on the other side of a solid wall cannot be heard by Smitty
@@ -28539,13 +28842,17 @@ window.game = this;
       const isChase = (this.smittyState === 'CHASE');
 
       let effectiveRadius = radius;
-      if (isChase) {
+      if (isFrenzy) {
+        effectiveRadius *= 2.4;
+      } else if (isChase) {
         effectiveRadius *= 1.85; // Hyper-vigilant acoustic tracking while chasing
       }
 
       let floorPenalty = 0;
       if (floorDiff > 0) {
-        if (isStairSound || isStairSmitty) {
+        if (isFrenzy) {
+          floorPenalty = floorDiff * ((isStairSound || isStairSmitty) ? 2.0 : 14.0);
+        } else if (isStairSound || isStairSmitty) {
           // Stairwells act as vertical acoustic echo chambers: sounds reverberate freely between floors!
           floorPenalty = floorDiff * 3.5;
         } else {
@@ -28561,12 +28868,12 @@ window.game = this;
         this.investigateFloor = soundFloor;
         this.graceTimer = 0;
 
-        if (isImmediateChase) {
+        if (isImmediateChase || isFrenzy) {
           this.enterSmittyChase('sound');
           this.lastKnownPlayerPos.set(soundPos.x, soundFloor * CONFIG.FLOOR_HEIGHT, soundPos.z);
           this.lastKnownPlayerFloor = soundFloor;
           this.timeSincePlayerSeen = 0;
-          this.smittyPath = [];
+          if (isImmediateChase) this.smittyPath = [];
         } else if (this.smittyState === 'CHASE' || this.smittyState === 'STALK') {
           // Keep tracking footsteps even if visual LOS broke around a corner or onto stairs
           this.lastKnownPlayerPos.set(soundPos.x, soundFloor * CONFIG.FLOOR_HEIGHT, soundPos.z);
@@ -28596,6 +28903,7 @@ window.game = this;
     }
 
     moveSmittyAlongGraph(goalPos, goalFloor, speed, delta, directLOS = false) {
+      const isFrenzy = this.isCuratorFrenzyActive();
       let tx = goalPos.x;
       let tz = goalPos.z;
       this.smittyReplanCooldown = Math.max(0, (this.smittyReplanCooldown || 0) - delta);
@@ -28618,7 +28926,7 @@ window.game = this;
           this.smittyPathIndex >= this.smittyPath.length
         );
         if (needNewPath && (this.smittyReplanCooldown <= 0 || !this.smittyPath || this.smittyPath.length === 0)) {
-          this.smittyReplanCooldown = 0.35;
+          this.smittyReplanCooldown = isFrenzy ? 0.15 : 0.35;
           const startId = this.findNearestNavNode(this.smittyPos, this.smittyFloor);
           if (startId === goalId && goalFloor === this.smittyFloor && !this.isInStairwell(this.smittyPos)) {
             // Same nav-node zone as the goal: route directly around local room obstacles to goalPos
@@ -28642,6 +28950,21 @@ window.game = this;
         }
 
         let targetNode = (this.smittyPath && this.smittyPath[this.smittyPathIndex]) || goalPos;
+        if (isFrenzy && this.smittyPath && this.smittyPath.length > 1 && !this.isInStairwell(this.smittyPos)) {
+          while (this.smittyPathIndex < this.smittyPath.length - 1) {
+            const curWp = this.smittyPath[this.smittyPathIndex];
+            const nxtWp = this.smittyPath[this.smittyPathIndex + 1];
+            if (!this.isInStairwell(curWp) && !this.isInStairwell(nxtWp) &&
+                curWp.floor === this.smittyFloor && nxtWp.floor === this.smittyFloor &&
+                this.gridLOS(this.smittyFloor, this.smittyPos, nxtWp)) {
+              this.smittyPathIndex++;
+              targetNode = nxtWp;
+            } else {
+              break;
+            }
+          }
+        }
+
         const distToTarget = Math.hypot(this.smittyPos.x - targetNode.x, this.smittyPos.z - targetNode.z);
         const reachRadius = this.isInStairwell(targetNode) ? 0.65 : (targetNode.refined ? 0.6 : 1.1);
         if (distToTarget < reachRadius) {
@@ -28655,7 +28978,7 @@ window.game = this;
               targetNode = goalPos;
             } else if (goalFloor === this.smittyFloor && this.smittyReplanCooldown <= 0) {
               // Goal is behind a local corner on the same floor: compute local grid segment around the obstacle
-              this.smittyReplanCooldown = 0.40;
+              this.smittyReplanCooldown = isFrenzy ? 0.20 : 0.40;
               this.smittyPath = this.gridSegment(this.smittyFloor, this.smittyPos, {
                 x: goalPos.x,
                 y: goalPos.y,
@@ -28689,7 +29012,7 @@ window.game = this;
         let diff = targetAngle - currentAngle;
         while (diff < -Math.PI) diff += Math.PI * 2;
         while (diff > Math.PI) diff -= Math.PI * 2;
-        const turnSpeed = speed > CONFIG.SMITTY.PATROL_SPEED ? 11.0 : 7.0;
+        const turnSpeed = isFrenzy ? 18.0 : (speed > CONFIG.SMITTY.PATROL_SPEED ? 11.0 : 7.0);
         this.smittyMesh.rotation.y = currentAngle + diff * Math.min(1.0, delta * turnSpeed);
 
         const moveStep = Math.min(distToWaypoint, speed * delta);
@@ -28706,10 +29029,10 @@ window.game = this;
         }
 
         const movedDist = Math.hypot(this.smittyPos.x - oldX, this.smittyPos.z - oldZ);
-        // Genuine obstruction check: if unable to move along current vector for >0.40s
+        // Genuine obstruction check: if unable to move along current vector
         if (movedDist < moveStep * 0.15 && moveStep > 0.01) {
           this.smittyStuckTimer = (this.smittyStuckTimer || 0) + delta;
-          if (this.smittyStuckTimer > 0.40) {
+          if (this.smittyStuckTimer > (isFrenzy ? 0.22 : 0.40)) {
             // Replan from the nearest visible node — never skip waypoints through walls!
             this.smittyPath = [];
             this.smittyPathGoalId = null;
@@ -28736,18 +29059,26 @@ window.game = this;
       if (!this.smittyMesh) return;
       if (this.isSafeRoomActive) {
         // Player is completely safe in the sanctuary: Smitty remains paused in idle/patrol in the museum
+        this.clearCuratorFrenzyEffects();
         this.smittyMesh.visible = false;
         if (this.smittyXrayGroup) this.smittyXrayGroup.visible = false;
         this.audio.setHeartbeatBpm(45);
         return;
       }
       if (!this.smittyEnabled) {
+        this.clearCuratorFrenzyEffects();
         this.smittyMesh.visible = false;
         if (this.smittyXrayGroup) this.smittyXrayGroup.visible = false;
         return;
       }
 
+      const isFrenzy = this.isCuratorFrenzyActive();
+      if (isFrenzy && !this.smittyFrenzyActivated && !this.isSpectatorMode) {
+        this.activateCuratorFrenzy();
+      }
+
       if (this.smittyState === 'DEAD') {
+        this.clearCuratorFrenzyEffects();
         this.audio.setHeartbeatBpm(45);
         this.smittyDeadTimer += delta;
 
@@ -28775,11 +29106,16 @@ window.game = this;
           if (this.smittyBones['RightLowerArm']) this.smittyBones['RightLowerArm'].rotation.set(0, 0, 0);
         }
 
-        // Body remains flat on the floor for 20 seconds, then fades away over 3 seconds
-        if (this.smittyDeadTimer >= 20.0 && this.smittyDeadTimer < 23.0) {
-          const fadeProgress = (this.smittyDeadTimer - 20.0) / 3.0;
+        const holdTime = isFrenzy ? CONFIG.SMITTY.FRENZY.CORPSE_HOLD_TIME : 20.0;
+        const fadeTime = isFrenzy ? CONFIG.SMITTY.FRENZY.CORPSE_FADE_TIME : 3.0;
+        const respawnTime = isFrenzy ? CONFIG.SMITTY.FRENZY.RESPAWN_TIME : 60.0;
+
+        // Body remains flat on the floor, then fades away
+        if (this.smittyDeadTimer >= holdTime && this.smittyDeadTimer < holdTime + fadeTime) {
+          const fadeProgress = (this.smittyDeadTimer - holdTime) / fadeTime;
           const alpha = Math.max(0, 1.0 - fadeProgress);
           this.smittyMesh.traverse((child) => {
+            if (child === this.smittyXrayGroup || child.parent === this.smittyXrayGroup) return;
             if (child.isMesh && child.material) {
               if (Array.isArray(child.material)) {
                 child.material.forEach((m) => {
@@ -28792,18 +29128,37 @@ window.game = this;
               }
             }
           });
-        } else if (this.smittyDeadTimer >= 23.0) {
-          // Fade complete — hide corpse and start 60s respawn timer
+        } else if (this.smittyDeadTimer >= holdTime + fadeTime) {
+          // Fade complete — hide corpse and start respawn timer
           this.smittyMesh.visible = false;
           this.smittyState = 'RESPAWNING';
-          this.smittyRespawnTimer = 60.0;
+          this.smittyRespawnTimer = respawnTime;
         }
         return;
       }
 
       if (this.smittyState === 'RESPAWNING') {
+        this.clearCuratorFrenzyEffects();
         this.smittyRespawnTimer -= delta;
         if (this.smittyRespawnTimer <= 0) {
+          if (isFrenzy) {
+            this.relocateSmittyForFrenzyAmbush(true);
+            this.smittyHp = CONFIG.SMITTY.FRENZY.MAX_HP;
+            this.smittyStunTimer = 0;
+            this.smittyHasBeenShot = true;
+            if (this.playerFloor === CONFIG.ATTIC_FLOOR) {
+              this.lastKnownPlayerPos.set(8, 3 * CONFIG.FLOOR_HEIGHT, -30);
+              this.lastKnownPlayerFloor = 3;
+            } else {
+              this.lastKnownPlayerPos.copy(this.playerPos);
+              this.lastKnownPlayerFloor = this.playerFloor;
+            }
+            this.timeSincePlayerSeen = 0;
+            this.enterSmittyChase('frenzy_respawn');
+            this.audio.playSmittyGrowl(this.smittyFloor, true);
+            return;
+          }
+
           // Exactly 1 minute later, respawn on a DIFFERENT floor!
           const otherFloors = [0, 1, 2, 3].filter((f) => f !== this.playerFloor);
           const chosenFloor = otherFloors[Math.floor(Math.random() * otherFloors.length)];
@@ -28830,6 +29185,7 @@ window.game = this;
 
           // Restore full opacity and visibility
           this.smittyMesh.traverse((child) => {
+            if (child === this.smittyXrayGroup || child.parent === this.smittyXrayGroup) return;
             if (child.isMesh && child.material) {
               if (Array.isArray(child.material)) {
                 child.material.forEach((m) => {
@@ -28886,9 +29242,29 @@ window.game = this;
       const horizontalDist = Math.hypot(this.smittyPos.x - this.playerPos.x, this.smittyPos.z - this.playerPos.z);
       const dist3D = this.smittyPos.distanceTo(this.playerPos);
 
-      // Heartbeat dynamics: only escalate when player is genuinely in danger on the SAME floor or actively chased
+      // Terror proximity metric during Frenzy Mode
+      let terror = 0;
+      if (isFrenzy && !this.isSpectatorMode) {
+        if (floorDiff === 0) {
+          terror = Math.max(0, Math.min(1, 1 - horizontalDist / 22));
+        } else if (isNearStairPlayer || isNearStairSmitty) {
+          terror = Math.max(0, Math.min(0.65, 1 - dist3D / 24));
+        }
+      }
+      this.smittyTerrorLevel = terror;
+
+      // Heartbeat dynamics: escalate heavily during Frenzy or active chase
       if (this.isSpectatorMode) {
         this.audio.setHeartbeatBpm(45);
+      } else if (isFrenzy) {
+        if (floorDiff === 0) {
+          if (horizontalDist < 10) this.audio.setHeartbeatBpm(185);
+          else if (horizontalDist < 20) this.audio.setHeartbeatBpm(155);
+          else this.audio.setHeartbeatBpm(125);
+        } else {
+          const inStairs = isStairPlayer || isStairSmitty;
+          this.audio.setHeartbeatBpm(inStairs ? 135 : 95);
+        }
       } else if (this.smittyState === 'CHASE') {
         if (floorDiff === 0) {
           if (horizontalDist < 8) this.audio.setHeartbeatBpm(165);
@@ -28919,10 +29295,76 @@ window.game = this;
         }
       }
 
-      if (!this.isSpectatorMode && this.flashlightOn && floorDiff === 0 && horizontalDist < 12 && Math.random() < 0.08) {
-        this.flashlight.intensity = Math.random() < 0.5 ? 0.3 : 1.65;
-      } else if (this.flashlightOn) {
-        this.flashlight.intensity = 1.65;
+      // Flashlight strobe interference when Curator is near (intensified in Frenzy)
+      if (!this.isSpectatorMode && this.flashlightOn) {
+        if (isFrenzy && floorDiff === 0 && horizontalDist < 22 && Math.random() < (0.10 + terror * 0.25)) {
+          this.flashlight.intensity = Math.random() < 0.65 ? (0.08 + Math.random() * 0.37) : 1.65;
+        } else if (floorDiff === 0 && horizontalDist < 12 && Math.random() < 0.08) {
+          this.flashlight.intensity = Math.random() < 0.5 ? 0.3 : 1.65;
+        } else {
+          this.flashlight.intensity = 1.65;
+        }
+      }
+
+      // Curator crimson aura, emissive pulse, predatory lean, terror vignette & camera tremor
+      const nowSec = performance.now() * 0.001;
+      if (isFrenzy && this.smittyMesh.visible) {
+        if (this.smittyFrenzyLight) {
+          this.smittyFrenzyLight.visible = true;
+          this.smittyFrenzyLight.intensity = 2.2 + Math.sin(nowSec * 17.0) * 0.7 + (Math.random() < 0.12 ? 1.4 : 0);
+        }
+        if (this.smittyMaterials && this.smittyMaterials.length > 0) {
+          const emInt = 0.45 + 0.35 * (0.5 + 0.5 * Math.sin(nowSec * 10.0));
+          for (let i = 0; i < this.smittyMaterials.length; i++) {
+            const entry = this.smittyMaterials[i];
+            if (entry && entry.mat && entry.mat.emissive) {
+              entry.mat.emissive.setHex(0x4a0006);
+              if (entry.mat.emissiveIntensity !== undefined) {
+                entry.mat.emissiveIntensity = emInt;
+              }
+            }
+          }
+        }
+      } else {
+        if (this.smittyFrenzyLight) {
+          this.smittyFrenzyLight.intensity = 0;
+          this.smittyFrenzyLight.visible = false;
+        }
+        if (this.smittyMaterials && this.smittyMaterials.length > 0) {
+          for (let i = 0; i < this.smittyMaterials.length; i++) {
+            const entry = this.smittyMaterials[i];
+            if (entry && entry.mat && entry.mat.emissive && entry.baseEmissive !== null) {
+              entry.mat.emissive.setHex(entry.baseEmissive);
+              if (entry.mat.emissiveIntensity !== undefined) {
+                entry.mat.emissiveIntensity = entry.baseEmissiveIntensity;
+              }
+            }
+          }
+        }
+      }
+
+      if (isFrenzy && this.smittyState === 'CHASE') {
+        this.smittyMesh.rotation.order = 'YXZ';
+        this.smittyMesh.rotation.x = 0.14 + (this.smittyFrenzyLungeTimer > 0 ? 0.08 : 0);
+      } else if (this.smittyMesh.rotation.x !== 0) {
+        this.smittyMesh.rotation.x = 0;
+      }
+
+      this.smittyCameraShake = (isFrenzy && !this.isSpectatorMode && terror > 0.15) ? (terror * terror * 0.032) : 0;
+
+      if (this.dom && this.dom.vignetteOverlay) {
+        if (isFrenzy && !this.isSpectatorMode && terror > 0.05) {
+          this._terrorVignetteActive = true;
+          const pulse = 0.88 + 0.12 * Math.sin(nowSec * 9.0);
+          this.dom.vignetteOverlay.style.display = 'block';
+          this.dom.vignetteOverlay.style.background = 'radial-gradient(circle at center, transparent 36%, rgba(110, 0, 12, 0.45) 74%, rgba(55, 0, 4, 0.92) 100%)';
+          this.dom.vignetteOverlay.style.opacity = String(Math.min(0.85, (0.18 + terror * 0.52) * pulse));
+        } else if (this._terrorVignetteActive) {
+          this.dom.vignetteOverlay.style.display = '';
+          this.dom.vignetteOverlay.style.background = '';
+          this.dom.vignetteOverlay.style.opacity = '';
+          this._terrorVignetteActive = false;
+        }
       }
 
       // Record Smitty coordinate before movement to verify actual ground locomotion
@@ -28936,7 +29378,7 @@ window.game = this;
 
       this._smittyVisionTimer = (this._smittyVisionTimer || 0) - delta;
       if (this._smittyVisionTimer <= 0) {
-        this._smittyVisionTimer = 0.06;
+        this._smittyVisionTimer = isFrenzy ? 0.04 : 0.06;
         this._cachedSmittyCanSeePlayer = !this.isSpectatorMode && (this.graceTimer <= 0) && this.checkSmittyVision();
       }
       const canSeePlayer = !!this._cachedSmittyCanSeePlayer;
@@ -28959,7 +29401,7 @@ window.game = this;
           this.smittyState === 'INVESTIGATE' ||
           this.smittyState === 'SEARCH'
         ) {
-          if (dist3D < 11 || this.isSprinting) {
+          if (isFrenzy || dist3D < 11 || this.isSprinting) {
             this.enterSmittyChase('sight');
           } else {
             this.smittyState = 'STALK';
@@ -28973,6 +29415,48 @@ window.game = this;
         this.timeSincePlayerSeen += delta;
       }
 
+      // Relentless Hunter Sense & Anti-Stall Ambush during Frenzy Mode
+      if (isFrenzy && !this.isSpectatorMode) {
+        if (canSeePlayer && !this.smittyFrenzyPrevSawPlayer && this.timeSincePlayerSeen > 3.5 && horizontalDist < 15) {
+          this.audio.playJumpscareStinger(8.0);
+        }
+        this.smittyFrenzyPrevSawPlayer = canSeePlayer;
+
+        this.smittyFrenzySenseTimer -= delta;
+        const playerFloorChanged = (this.lastKnownPlayerFloor !== this.playerFloor && this.playerFloor !== CONFIG.ATTIC_FLOOR);
+        if (this.smittyFrenzySenseTimer <= 0 || this.isSprinting || playerFloorChanged) {
+          this.smittyFrenzySenseTimer = CONFIG.SMITTY.FRENZY.SENSE_INTERVAL;
+          if (this.playerFloor === CONFIG.ATTIC_FLOOR) {
+            this.lastKnownPlayerPos.set(8, 3 * CONFIG.FLOOR_HEIGHT, -30);
+            this.lastKnownPlayerFloor = 3;
+          } else {
+            this.lastKnownPlayerPos.copy(this.playerPos);
+            this.lastKnownPlayerFloor = this.playerFloor;
+          }
+        }
+
+        if (canSeePlayer) {
+          this.smittyFrenzyNoLosTimer = 0;
+        } else {
+          this.smittyFrenzyNoLosTimer += delta;
+          if (
+            this.playerFloor !== CONFIG.ATTIC_FLOOR &&
+            (floorDiff >= 2 || horizontalDist > 46) &&
+            this.smittyFrenzyNoLosTimer > CONFIG.SMITTY.FRENZY.RELOCATE_NO_LOS_TIME
+          ) {
+            this.relocateSmittyForFrenzyAmbush(true);
+            this.smittyFrenzyNoLosTimer = 0;
+            this.audio.playSmittyGrowl(this.smittyFloor, true);
+          }
+        }
+
+        if (this.smittyState !== 'CHASE') {
+          this.enterSmittyChase('frenzy_lock');
+        }
+      } else {
+        this.smittyFrenzyPrevSawPlayer = canSeePlayer;
+      }
+
       if (this.smittyState === 'CHASE') {
         if (this.isSpectatorMode) {
           this.smittyState = 'PATROL';
@@ -28983,13 +29467,40 @@ window.game = this;
         if (this.smittyChaseMinDuration > 0) {
           this.smittyChaseMinDuration -= delta;
         }
-        const speed = CONFIG.SMITTY.CHASE_SPEED;
 
-        // Periodic predator snarls/growls during extended pursuit (enforce minimum 6s cooldown)
+        if (this.smittyFrenzyLungeTimer > 0) {
+          this.smittyFrenzyLungeTimer = Math.max(0, this.smittyFrenzyLungeTimer - delta);
+        }
+        if (this.smittyFrenzyLungeCooldown > 0) {
+          this.smittyFrenzyLungeCooldown = Math.max(0, this.smittyFrenzyLungeCooldown - delta);
+        }
+
+        if (
+          isFrenzy &&
+          canSeePlayer &&
+          sameFloor &&
+          horizontalDist < 15.0 &&
+          horizontalDist > 2.8 &&
+          this.smittyFrenzyLungeCooldown <= 0
+        ) {
+          this.smittyFrenzyLungeTimer = CONFIG.SMITTY.FRENZY.LUNGE_DURATION;
+          this.smittyFrenzyLungeCooldown = CONFIG.SMITTY.FRENZY.LUNGE_COOLDOWN;
+          this.audio.playSmittyGrowl(this.smittyFloor, true);
+        }
+
+        const speed = isFrenzy
+          ? (this.smittyFrenzyLungeTimer > 0
+              ? CONFIG.SMITTY.FRENZY.LUNGE_SPEED
+              : (sameFloor ? CONFIG.SMITTY.FRENZY.CHASE_SPEED : CONFIG.SMITTY.FRENZY.HUNT_SPEED))
+          : CONFIG.SMITTY.CHASE_SPEED;
+        const runTimeScale = isFrenzy ? (this.smittyFrenzyLungeTimer > 0 ? 1.65 : 1.45) : 1.0;
+        this.playSmittyAnimation('Run', 0.2, runTimeScale);
+
+        // Periodic predator snarls/growls during extended pursuit
         this.smittyChaseGrowlTimer = (this.smittyChaseGrowlTimer || 0) - delta;
         if (this.smittyChaseGrowlTimer <= 0) {
-          this.smittyChaseGrowlTimer = 6.0 + Math.random() * 4.0;
-          this.audio.playSmittyGrowl();
+          this.smittyChaseGrowlTimer = isFrenzy ? (3.2 + Math.random() * 2.3) : (6.0 + Math.random() * 4.0);
+          this.audio.playSmittyGrowl(this.smittyFloor, isFrenzy);
         }
 
         // Acoustic tracking in stairwells: when player is climbing/descending stairs,
@@ -29005,9 +29516,42 @@ window.game = this;
         const targetFl = canSeePlayer ? this.playerFloor : this.lastKnownPlayerFloor;
 
         if (canSeePlayer && this.smittyFloor === this.playerFloor && this.playerVelocity && this.playerVelocity.lengthSq() > 3.0) {
-          _tempVec2.copy(this.playerPos).addScaledVector(this.playerVelocity, 0.85);
+          _tempVec2.copy(this.playerPos).addScaledVector(this.playerVelocity, isFrenzy ? 1.15 : 0.85);
           // Only intercept if clear nav path exists to predicted coordinate
           if (this.hasClearNavPath(this.smittyPos, _tempVec2, this.smittyFloor, 0.45)) {
+            targetPos = _tempVec2;
+          }
+        } else if (
+          isFrenzy &&
+          !canSeePlayer &&
+          sameFloor &&
+          horizontalDist > 13.0 &&
+          this.playerFloor !== CONFIG.ATTIC_FLOOR &&
+          this.navGrid
+        ) {
+          // Smart Exit-Cutoff Intercept: predict ahead of player's velocity or toward the front exit doors
+          let dirX = 0;
+          let dirZ = 0;
+          if (this.playerVelocity && this.playerVelocity.lengthSq() > 2.5) {
+            const vLen = Math.hypot(this.playerVelocity.x, this.playerVelocity.z) || 1;
+            dirX = this.playerVelocity.x / vLen;
+            dirZ = this.playerVelocity.z / vLen;
+          } else {
+            const ex = -10.0 - this.playerPos.x;
+            const ez = 26.2 - this.playerPos.z;
+            const eLen = Math.hypot(ex, ez) || 1;
+            dirX = ex / eLen;
+            dirZ = ez / eLen;
+          }
+          const leadX = this.playerPos.x + dirX * 5.0;
+          const leadZ = this.playerPos.z + dirZ * 5.0;
+          const freeCell = this.gridNearestFree(this.smittyFloor, leadX, leadZ, 6);
+          if (freeCell) {
+            _tempVec2.set(
+              this.navGrid.minX + freeCell.i * this.navGrid.CELL,
+              this.smittyFloor * CONFIG.FLOOR_HEIGHT,
+              this.navGrid.minZ + freeCell.j * this.navGrid.CELL
+            );
             targetPos = _tempVec2;
           }
         }
@@ -29016,8 +29560,8 @@ window.game = this;
         this.moveSmittyAlongGraph(targetPos, targetFl, speed, delta, canRush);
 
         // When line of sight is lost, switch to SEARCH only after reaching the destination floor & spot with hysteresis,
-        // or after prolonged pursuit AND after minimum chase duration has elapsed
-        if (!canSeePlayer && (this.smittyChaseMinDuration <= 0)) {
+        // or after prolonged pursuit AND after minimum chase duration has elapsed (never give up in Frenzy)
+        if (!isFrenzy && !canSeePlayer && (this.smittyChaseMinDuration <= 0)) {
           const distToLastKnown = Math.hypot(this.lastKnownPlayerPos.x - this.smittyPos.x, this.lastKnownPlayerPos.z - this.smittyPos.z);
           const reachedTargetFloor = (this.smittyFloor === this.lastKnownPlayerFloor);
           if ((reachedTargetFloor && distToLastKnown < 1.8 && this.timeSincePlayerSeen > 3.0) || this.timeSincePlayerSeen > 12.0) {
@@ -29028,9 +29572,11 @@ window.game = this;
           }
         }
 
-        if (!this.isSpectatorMode && this.smittyFloor === this.playerFloor && dist3D < CONFIG.SMITTY.ATTACK_RANGE) {
+        const attackRange = isFrenzy ? CONFIG.SMITTY.FRENZY.ATTACK_RANGE : CONFIG.SMITTY.ATTACK_RANGE;
+        const attackCooldown = isFrenzy ? CONFIG.SMITTY.FRENZY.ATTACK_COOLDOWN : CONFIG.SMITTY.ATTACK_COOLDOWN;
+        if (!this.isSpectatorMode && this.smittyFloor === this.playerFloor && dist3D < attackRange) {
           const now = performance.now() / 1000;
-          if (now - this.smittyLastAttackTime > CONFIG.SMITTY.ATTACK_COOLDOWN) {
+          if (now - this.smittyLastAttackTime > attackCooldown) {
             this.smittyLastAttackTime = now;
             this.attackPlayer();
           }
@@ -29218,16 +29764,18 @@ window.game = this;
         this.smittyFootstepTimer -= delta;
         if (this.smittyFootstepTimer <= 0) {
           if (this.smittyState === 'CHASE') {
-            this.smittyFootstepInterval = 0.28; // Rapid aggressive chase pounding
+            this.smittyFootstepInterval = isFrenzy
+              ? (this.smittyFrenzyLungeTimer > 0 ? 0.18 : 0.21)
+              : 0.28; // Rapid aggressive chase pounding
           } else if (this.smittyState === 'STALK') {
             this.smittyFootstepInterval = 0.72; // Slow, deliberate heavy stalking
           } else {
             this.smittyFootstepInterval = 0.60;
           }
           this.smittyFootstepTimer = this.smittyFootstepInterval;
-          if (floorDiff === 0) {
-            if (horizontalDist < 34) {
-              this.audio.playSmittyFootstep(horizontalDist, this.smittyFloor);
+          if (floorDiff === 0 || (isFrenzy && floorDiff <= 1)) {
+            if (horizontalDist < (isFrenzy ? 36 : 34)) {
+              this.audio.playSmittyFootstep(horizontalDist, this.smittyFloor, isFrenzy);
             }
           }
         }
@@ -29242,6 +29790,8 @@ window.game = this;
 
       const head = this.smittyBones['Head'];
       const neck = this.smittyBones['Neck'];
+      const chest = this.smittyBones['Chest'];
+      const isFrenzy = this.isCuratorFrenzyActive();
 
       if (this.smittyState === 'STALK' && this.smittyStalkFreezeTimer > 0) {
         // Uncanny inquisitive head tilt when staring down player's flashlight
@@ -29254,9 +29804,35 @@ window.game = this;
         const dy = (this.playerPos.y - CONFIG.PLAYER.CAMERA_HEIGHT * 0.5) - this.smittyPos.y;
         const dHoriz = Math.hypot(this.playerPos.x - this.smittyPos.x, this.playerPos.z - this.smittyPos.z) || 1;
         const pitchAngle = Math.atan2(dy, dHoriz);
-        head.rotation.x = 0.25 - Math.max(-0.65, Math.min(0.65, pitchAngle * 0.65));
-        head.rotation.z = Math.sin(performance.now() * 0.02) * 0.05;
-        if (neck) neck.rotation.x = -Math.max(-0.35, Math.min(0.35, pitchAngle * 0.35));
+        if (isFrenzy) {
+          this.smittyFrenzyHeadTwitchTimer -= delta;
+          if (this.smittyFrenzyHeadTwitchTimer <= 0) {
+            this.smittyFrenzyHeadTwitchTimer = 0.45 + Math.random() * 1.05;
+            this.smittyFrenzyHeadTwitchAngle = (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.20);
+            this.smittyFrenzyHeadPitchJerk = (Math.random() - 0.5) * 0.24;
+          }
+          const tNow = performance.now();
+          const tremorZ = Math.sin(tNow * 0.055) * 0.09;
+          const tremorY = Math.cos(tNow * 0.048) * 0.07;
+          head.rotation.x = 0.38 - Math.max(-0.75, Math.min(0.75, pitchAngle * 0.75)) + this.smittyFrenzyHeadPitchJerk;
+          head.rotation.z = this.smittyFrenzyHeadTwitchAngle + tremorZ;
+          head.rotation.y = tremorY;
+          if (neck) {
+            neck.rotation.x = -Math.max(-0.42, Math.min(0.42, pitchAngle * 0.42));
+            neck.rotation.z = this.smittyFrenzyHeadTwitchAngle * 0.45;
+          }
+          if (chest) {
+            chest.rotation.z = Math.sin(tNow * 0.032) * 0.06;
+          }
+        } else {
+          head.rotation.x = 0.25 - Math.max(-0.65, Math.min(0.65, pitchAngle * 0.65));
+          head.rotation.z = Math.sin(performance.now() * 0.02) * 0.05;
+          head.rotation.y = 0;
+          if (neck) {
+            neck.rotation.x = -Math.max(-0.35, Math.min(0.35, pitchAngle * 0.35));
+            neck.rotation.z = 0;
+          }
+        }
       } else if (this.smittyState === 'PATROL_INSPECT') {
         // Slow contemplative upward glance at museum artwork
         head.rotation.x = -0.32 + Math.sin(performance.now() * 0.002) * 0.08;
@@ -29269,31 +29845,36 @@ window.game = this;
 
     attackPlayer() {
       if (!this.smittyEnabled) return;
-      this.playSmittyAnimation('Attack');
-      this.audio.playSmittyGrowl(this.smittyFloor);
+      const isFrenzy = this.isCuratorFrenzyActive();
+      this.playSmittyAnimation('Attack', 0.18, isFrenzy ? 1.35 : 1.0);
+      this.audio.playSmittyGrowl(this.smittyFloor, isFrenzy);
 
       this.dom.damageOverlay.style.opacity = '1';
       setTimeout(() => {
         this.dom.damageOverlay.style.opacity = '0';
       }, 350);
 
-      this.health -= CONFIG.SMITTY.ATTACK_DAMAGE;
+      this.health -= isFrenzy ? CONFIG.SMITTY.FRENZY.ATTACK_DAMAGE : CONFIG.SMITTY.ATTACK_DAMAGE;
       this.updateHud();
 
-      this.playerPitch += (Math.random() - 0.5) * 0.25;
-      this.playerYaw += (Math.random() - 0.5) * 0.25;
+      const jolt = isFrenzy ? 0.42 : 0.25;
+      this.playerPitch += (Math.random() - 0.5) * jolt;
+      this.playerYaw += (Math.random() - 0.5) * jolt;
 
       if (this.health <= 0) {
         this.triggerGameOver();
       } else {
         setTimeout(() => {
-          if (this.smittyState === 'CHASE') this.playSmittyAnimation('Run');
-        }, 750);
+          if (this.smittyState === 'CHASE') {
+            this.playSmittyAnimation('Run', 0.18, isFrenzy ? 1.45 : 1.0);
+          }
+        }, isFrenzy ? 450 : 750);
       }
     }
 
     triggerGameOver(cause = 'smitty') {
       if (!this.smittyEnabled) return;
+      this.clearCuratorFrenzyEffects();
       this.isGameOver = true;
       this.releaseNativeOrBrowserLock();
 
@@ -29348,6 +29929,7 @@ window.game = this;
 
     triggerVictory() {
       if (this.isVictory) return;
+      this.clearCuratorFrenzyEffects();
       this.isVictory = true;
       this.releaseNativeOrBrowserLock();
 
@@ -29516,8 +30098,16 @@ window.game = this;
           if (!this.isSafeRoomActive) {
             // Animate top-floor low-to-mid level curvy fog shader & upper staircase trickle
             if (this.scene && this.scene.fog) {
-              const targetFogDensity = (this.playerFloor === 3 && !this.isSpectatorMode) ? 0.036 : 0.032;
+              const frenzyTerror = (this.isCuratorFrenzyActive() && !this.isSpectatorMode) ? (this.smittyTerrorLevel || 0) : 0;
+              const baseDensity = (this.playerFloor === 3 && !this.isSpectatorMode) ? 0.036 : 0.032;
+              const targetFogDensity = baseDensity + frenzyTerror * 0.010;
               this.scene.fog.density += (targetFogDensity - this.scene.fog.density) * Math.min(1, delta * 3.5);
+              if (this.scene.fog.color) {
+                const targetHex = frenzyTerror > 0.02 ? 0x1b0306 : 0x05070c;
+                if (!this._targetFogColor) this._targetFogColor = new THREE.Color();
+                this._targetFogColor.setHex(targetHex);
+                this.scene.fog.color.lerp(this._targetFogColor, Math.min(1, delta * (frenzyTerror > 0.02 ? 3.0 * Math.max(0.35, frenzyTerror) : 2.5)));
+              }
             }
             if (this.topFloorFogUniforms && (this.playerFloor >= 2 || this.isSpectatorMode)) {
               this.topFloorFogUniforms.uTime.value += delta;
@@ -31352,6 +31942,7 @@ window.game = this;
       s.position.set(data.x, data.y, data.z);
       s.rotation.y = data.yaw;
       this.smittyState = data.state;
+      this.remoteCuratorFrenzy = !!data.frenzy;
       if (this.smittyPos) this.smittyPos.set(data.x, data.y, data.z);
       s.visible = !!data.visible;
       if (this.smittyXrayGroup) {

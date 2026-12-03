@@ -432,6 +432,7 @@
         z: Number(pos.z.toFixed(3)),
         yaw: Number(rotY.toFixed(3)),
         state: this.game.smittyState || 'patrol',
+        frenzy: !!(this.game.isCuratorFrenzyActive && this.game.isCuratorFrenzyActive()),
         visible: this.game.smittyEnabled ? !!s.visible : false
       });
     }
