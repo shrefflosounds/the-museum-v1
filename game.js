@@ -4827,6 +4827,7 @@
       this.isSettingsModalOpen = false;
       this.isAboutModalOpen = false;
       this.isDevModeModalOpen = false;
+      this.isDevInvincible = false;
       this.isSpectatorHudHidden = false;
       this.isQuitting = false;
       this.musicEnabled = (localStorage.getItem('the_museum_music') !== 'false');
@@ -4908,9 +4909,8 @@
         devmodeDoneBtn: document.getElementById('devmode-done-btn'),
         devmodeStatus: document.getElementById('devmode-status'),
         devCollectAllBtn: document.getElementById('dev-collect-all-btn'),
-        devCollectSkipBtn: document.getElementById('dev-collect-skip-btn'),
         devResetRelicsBtn: document.getElementById('dev-reset-relics-btn'),
-        devVictoryBtn: document.getElementById('dev-victory-btn'),
+        devInvincibilityBtn: document.getElementById('dev-invincibility-btn'),
         devTpFloor0: document.getElementById('dev-tp-floor-0'),
         devTpFloor1: document.getElementById('dev-tp-floor-1'),
         devTpFloor2: document.getElementById('dev-tp-floor-2'),
@@ -4918,11 +4918,6 @@
         devTpGiftshop: document.getElementById('dev-tp-giftshop'),
         devTpSaferoom: document.getElementById('dev-tp-saferoom'),
         devTpFrontdoor: document.getElementById('dev-tp-frontdoor'),
-        devSpawnBeingBtn: document.getElementById('dev-spawn-being-btn'),
-        devToggleFrenzyBtn: document.getElementById('dev-toggle-frenzy-btn'),
-        devKillSmittyBtn: document.getElementById('dev-kill-smitty-btn'),
-        devRefillStatsBtn: document.getElementById('dev-refill-stats-btn'),
-        devToggleGiftVisitedBtn: document.getElementById('dev-toggle-giftvisited-btn'),
         smittyOnBtn: document.getElementById('smitty-on-btn'),
         smittyOffBtn: document.getElementById('smitty-off-btn'),
         optionsSmittyToggleBtn: document.getElementById('options-smitty-toggle-btn'),
@@ -24083,13 +24078,7 @@ window.game = this;
       if (this.dom.devCollectAllBtn) {
         this.dom.devCollectAllBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.devCollectAllRelics(true);
-        });
-      }
-      if (this.dom.devCollectSkipBtn) {
-        this.dom.devCollectSkipBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.devCollectAllRelics(false);
+          this.devObtainAllRelics();
         });
       }
       if (this.dom.devResetRelicsBtn) {
@@ -24098,11 +24087,15 @@ window.game = this;
           this.devResetRelics();
         });
       }
-      if (this.dom.devVictoryBtn) {
-        this.dom.devVictoryBtn.addEventListener('click', (e) => {
+      if (this.dom.devInvincibilityBtn) {
+        this.dom.devInvincibilityBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.closeDevModeModal();
-          this.triggerVictory();
+          this.isDevInvincible = !this.isDevInvincible;
+          if (this.isDevInvincible) {
+            this.health = CONFIG.PLAYER.MAX_HEALTH;
+            this.updateHud();
+          }
+          this.updateDevModeStatus();
         });
       }
       if (this.dom.devTpFloor0) {
@@ -24145,63 +24138,6 @@ window.game = this;
         this.dom.devTpFrontdoor.addEventListener('click', (e) => {
           e.stopPropagation();
           this.devTeleportToFloor(0, -10.0, 22.5, Math.PI);
-        });
-      }
-      if (this.dom.devSpawnBeingBtn) {
-        this.dom.devSpawnBeingBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (this.finalFight) {
-            this.finalFight.spawn();
-          }
-          this.updateDevModeStatus();
-        });
-      }
-      if (this.dom.devToggleFrenzyBtn) {
-        this.dom.devToggleFrenzyBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (this.smittyFrenzyActivated) {
-            this.clearCuratorFrenzyEffects();
-            this.smittyFrenzyActivated = false;
-            this.smittyHp = CONFIG.SMITTY.MAX_HP;
-            this.smittyState = 'PATROL';
-            this.pickNextPatrolNode();
-          } else {
-            this.activateCuratorFrenzy();
-          }
-          this.updateDevModeStatus();
-        });
-      }
-      if (this.dom.devKillSmittyBtn) {
-        this.dom.devKillSmittyBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (this.smittyState === 'DEAD' || this.smittyState === 'RESPAWNING') {
-            this.smittyRespawnTimer = 0.05;
-            this.smittyState = 'RESPAWNING';
-          } else {
-            this.damageSmitty((this.smittyHp || 160) + 999);
-          }
-          this.updateDevModeStatus();
-        });
-      }
-      if (this.dom.devRefillStatsBtn) {
-        this.dom.devRefillStatsBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.health = CONFIG.PLAYER.MAX_HEALTH;
-          this.stamina = CONFIG.PLAYER.MAX_STAMINA;
-          this.sprintExhausted = false;
-          this.ammoInMag = CONFIG.WEAPON.MAG_CAPACITY;
-          this.reserveAmmo = 99;
-          if (this.dom.reloadWarning) this.dom.reloadWarning.classList.add('hidden');
-          this.updateHud();
-          this.updateDevModeStatus();
-        });
-      }
-      if (this.dom.devToggleGiftVisitedBtn) {
-        this.dom.devToggleGiftVisitedBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.hasVisitedGiftShop = !this.hasVisitedGiftShop;
-          this.giftShopDoorEventTriggered = false;
-          this.updateDevModeStatus();
         });
       }
 
@@ -25105,11 +25041,14 @@ window.game = this;
     }
 
     updateDevModeStatus() {
+      if (this.dom.devInvincibilityBtn) {
+        this.dom.devInvincibilityBtn.textContent = this.isDevInvincible ? 'INVINCIBILITY: ON' : 'INVINCIBILITY: OFF';
+      }
       if (!this.dom.devmodeStatus) return;
       const floorNames = ['1ST FLOOR', '2ND FLOOR', '3RD FLOOR', '4TH FLOOR', 'GIFT SHOP'];
       const floorLabel = this.isSafeRoomActive ? 'SAFEROOM' : (floorNames[this.playerFloor] || `FLOOR ${this.playerFloor + 1}`);
       this.dom.devmodeStatus.textContent =
-        `Location: ${floorLabel} | Relics: ${this.relicsCollected}/${CONFIG.TOTAL_RELICS} | Gift Shop Visited: ${this.hasVisitedGiftShop ? 'YES' : 'NO'} | Frenzy: ${this.smittyFrenzyActivated ? 'ON' : 'OFF'}`;
+        `Location: ${floorLabel} | Relics: ${this.relicsCollected}/${CONFIG.TOTAL_RELICS} | Invincibility: ${this.isDevInvincible ? 'ON' : 'OFF'}`;
     }
 
     openDevModeModal() {
@@ -25129,7 +25068,7 @@ window.game = this;
       }
     }
 
-    devCollectAllRelics(withCutscene = true) {
+    devObtainAllRelics() {
       if (this.relics) {
         for (const relic of this.relics) {
           relic.collected = true;
@@ -25145,23 +25084,12 @@ window.game = this;
       this.relicsCollected = CONFIG.TOTAL_RELICS;
       this.hasPlayedAllRelicsCutscene = false;
       this.isRelicCutscenePending = false;
+      if (this.audio && this.audio.playRelicChime) this.audio.playRelicChime();
+      this.showRelicNotification();
+      this.setInteractPrompt(null);
       this.updateHud();
       this.closeDevModeModal();
-
-      if (withCutscene) {
-        this.unsealExitDoors();
-      } else {
-        this.exitUnlocked = true;
-        this.exitDoorsOpening = true;
-        if (this.exitDoorCollider) {
-          this.exitDoorCollider.minX = 0;
-          this.exitDoorCollider.maxX = 0;
-        }
-        if (this.finalFight && !this.finalFight.active) {
-          this.finalFight.spawn();
-        }
-        this.activateCuratorFrenzy();
-      }
+      this.unsealExitDoors();
     }
 
     devResetRelics() {
@@ -30823,7 +30751,9 @@ window.game = this;
         this.dom.damageOverlay.style.opacity = '0';
       }, 350);
 
-      this.health -= isFrenzy ? CONFIG.SMITTY.FRENZY.ATTACK_DAMAGE : CONFIG.SMITTY.ATTACK_DAMAGE;
+      if (!this.isDevInvincible) {
+        this.health -= isFrenzy ? CONFIG.SMITTY.FRENZY.ATTACK_DAMAGE : CONFIG.SMITTY.ATTACK_DAMAGE;
+      }
       this.updateHud();
 
       const jolt = isFrenzy ? 0.42 : 0.25;
@@ -30843,6 +30773,11 @@ window.game = this;
 
     triggerGameOver(cause = 'smitty') {
       if (!this.smittyEnabled) return;
+      if (this.isDevInvincible) {
+        this.health = CONFIG.PLAYER.MAX_HEALTH;
+        this.updateHud();
+        return;
+      }
       this.clearCuratorFrenzyEffects();
       this.isGameOver = true;
       this.releaseNativeOrBrowserLock();
@@ -30940,6 +30875,9 @@ window.game = this;
     }
 
     updateHud() {
+      if (this.isDevInvincible && this.health < CONFIG.PLAYER.MAX_HEALTH) {
+        this.health = CONFIG.PLAYER.MAX_HEALTH;
+      }
       const hp = Math.max(0, this.health);
       this.dom.healthValue.textContent = `${hp}`;
       if (this.dom.healthFill) {

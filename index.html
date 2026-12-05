@@ -54,11 +54,13 @@
       border-color: rgba(255, 255, 255, 0.65);
       filter: brightness(1.15);
     }
+    #devmode-modal {
+      overflow: hidden;
+    }
     .devmode-box {
-      max-width: 640px;
+      max-width: 580px;
       width: calc(100vw - 32px);
-      max-height: 86vh;
-      overflow-y: auto;
+      overflow: visible;
       text-align: left;
     }
     .devmode-status {
@@ -443,12 +445,11 @@
       <p id="devmode-status" class="devmode-status"></p>
 
       <div class="devmode-section">
-        <div class="devmode-section-title">RELICS &amp; PROGRESSION</div>
+        <div class="devmode-section-title">RELICS &amp; MODE</div>
         <div class="devmode-grid">
-          <button id="dev-collect-all-btn" class="museum-btn devmode-btn" type="button">COLLECT ALL (CUTSCENE)</button>
-          <button id="dev-collect-skip-btn" class="museum-btn devmode-btn" type="button">COLLECT ALL (INSTANT)</button>
+          <button id="dev-collect-all-btn" class="museum-btn devmode-btn" type="button">OBTAIN ALL RELICS</button>
           <button id="dev-reset-relics-btn" class="museum-btn devmode-btn" type="button">RESET RELICS</button>
-          <button id="dev-victory-btn" class="museum-btn devmode-btn" type="button">TRIGGER VICTORY</button>
+          <button id="dev-invincibility-btn" class="museum-btn devmode-btn" type="button">INVINCIBILITY: OFF</button>
         </div>
       </div>
 
@@ -462,17 +463,6 @@
           <button id="dev-tp-giftshop" class="museum-btn devmode-btn" type="button">GIFT SHOP</button>
           <button id="dev-tp-saferoom" class="museum-btn devmode-btn" type="button">TELEPORT TO SAFEROOM</button>
           <button id="dev-tp-frontdoor" class="museum-btn devmode-btn" type="button">FRONT EXIT DOOR</button>
-        </div>
-      </div>
-
-      <div class="devmode-section">
-        <div class="devmode-section-title">ENTITIES &amp; PLAYER</div>
-        <div class="devmode-grid">
-          <button id="dev-spawn-being-btn" class="museum-btn devmode-btn" type="button">SPAWN / CALL THE BEING</button>
-          <button id="dev-toggle-frenzy-btn" class="museum-btn devmode-btn" type="button">TOGGLE CURATOR FRENZY</button>
-          <button id="dev-kill-smitty-btn" class="museum-btn devmode-btn" type="button">KILL / RESPAWN SMITTY</button>
-          <button id="dev-refill-stats-btn" class="museum-btn devmode-btn" type="button">FULL HEALTH &amp; AMMO</button>
-          <button id="dev-toggle-giftvisited-btn" class="museum-btn devmode-btn" type="button">TOGGLE GIFT SHOP VISITED</button>
         </div>
       </div>
 
@@ -610,9 +600,9 @@
   <script type="module">
     import * as CANNON from './libs/cannon-es.js';
     window.CANNON = CANNON;
-    window._ASSET_VERSION = '2.9.1796338905';
+    window._ASSET_VERSION = '2.9.1796338906';
     const gameScript = document.createElement('script');
-    gameScript.src = 'game.js?v=2.9.1796338905';
+    gameScript.src = 'game.js?v=2.9.1796338906';
     document.body.appendChild(gameScript);
   </script>
 </body>
