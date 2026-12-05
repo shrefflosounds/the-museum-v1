@@ -735,7 +735,7 @@ body.cutscene-playing *,
   position: relative;
   background: transparent;
   padding: 48px 56px;
-  max-width: 780px;
+  max-width: 1014px;
   width: 92%;
   max-height: 94vh;
   overflow: visible;
@@ -947,7 +947,7 @@ body.cutscene-playing *,
 
 .horror-title {
   font-family: 'Caryn';
-  font-size: 38px;
+  font-size: 50px;
   font-weight: normal;
   letter-spacing: 2.5px;
   color: #f8fafc;
@@ -1004,11 +1004,11 @@ body.cutscene-playing *,
   color: #ffffff;
   border: none;
   font-family: 'Caryn';
-  font-size: 22px;
+  font-size: 29px;
   font-weight: normal;
   letter-spacing: 1.8px;
   text-transform: uppercase;
-  padding: 14px 34px;
+  padding: 18px 44px;
   cursor: pointer;
   filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.45));
   transition: transform 0.2s ease, filter 0.2s ease;
@@ -1363,10 +1363,10 @@ body.cutscene-playing *,
 .stats-box {
   background: radial-gradient(ellipse at 50% 50%, rgba(20, 27, 40, 0.85) 0%, rgba(15, 23, 42, 0.60) 75%, rgba(15, 23, 42, 0) 100%);
   border-radius: 28px;
-  padding: 18px 24px;
-  margin: 16px 0 24px;
+  padding: 23px 31px;
+  margin: 21px 0 31px;
   font-family: 'Caryn';
-  font-size: 20px;
+  font-size: 26px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1375,15 +1375,15 @@ body.cutscene-playing *,
 
 .death-sub, .victory-sub {
   font-family: 'Caryn';
-  font-size: 22px;
+  font-size: 29px;
   color: #94a3b8;
   margin-bottom: 12px;
 }
 
 .game-over-box, .victory-box {
-  max-width: 780px;
+  max-width: 1014px;
   width: 92%;
-  padding: 68px 84px 62px 84px;
+  padding: 88px 109px 81px 109px;
 }
 
 /* ========================================================
