@@ -4577,6 +4577,9 @@
       this.flashlightTarget = null;
       this.flashlightOn = false;
       this.muzzleLight = null;
+      this.greenProjectiles = [];
+      this.greenSparkles = [];
+      this._greenProjectileAssets = null;
 
       // Player State: Spawns on 1st Floor South Gallery facing North (-Z) down the grand promenade
       this.playerPos = new THREE.Vector3(-10.0, CONFIG.PLAYER.CAMERA_HEIGHT, 22.0);
@@ -4685,6 +4688,9 @@
       this.exitDoors = null;
       this.exitUnlocked = false;
       this.exitDoorsOpening = false;
+      this.hasVisitedGiftShop = false;
+      this.giftShopDoorEventTriggered = false;
+      this.beingDoorEvent = { active: false, phase: null, timer: 0, startYaw: 0, startPitch: 0, targetYaw: 0, targetPitch: 0 };
       this.leftDoorPivot = null;
       this.rightDoorPivot = null;
       this.slidingDoors = [];
@@ -4855,6 +4861,11 @@
         giftShopModalImg: document.getElementById('gift-modal-img'),
         giftShopModalLink: document.getElementById('gift-modal-link'),
         giftShopCloseBtn: document.getElementById('gift-close-btn'),
+        beingGiftShopPrompt: document.getElementById('being-giftshop-prompt'),
+        beingGiftShopText: document.getElementById('being-giftshop-text'),
+        beingGiftShopActions: document.getElementById('being-giftshop-actions'),
+        beingGiftShopYesBtn: document.getElementById('being-giftshop-yes'),
+        beingGiftShopNoBtn: document.getElementById('being-giftshop-no'),
         optionsModal: document.getElementById('options-modal'),
         optionsBubbleBtn: document.getElementById('options-bubble-btn'),
         optionsCloseBtn: document.getElementById('options-close-btn'),
@@ -5064,7 +5075,7 @@ window.game = this;
       // camera-attached point lights illuminate all world geometry within distance, creating
       // an unwanted growing circle of light on walls and washing out CD covers.
       // Hand viewmodels are kept visible by scene ambient light and their PBR textures.
-      this.muzzleLight = new THREE.PointLight(0xffaa33, 0, 12);
+      this.muzzleLight = new THREE.PointLight(0x34ff77, 0, 12);
       this.muzzleLight.position.set(0.18, -0.15, -0.8);
       this.camera.add(this.muzzleLight);
     }
@@ -21800,6 +21811,7 @@ window.game = this;
     updateGiftShopAudio() {
       if (!this.audio) return;
       if (this.isInGiftShop()) {
+        this.hasVisitedGiftShop = true;
         if (!this.audio.giftShopMusicActive && !this.audio.pendingGiftShopMusic) {
           this.audio.playGiftShopMusic();
         }
@@ -22251,8 +22263,8 @@ window.game = this;
       canvas.height = 64;
       const ctx = canvas.getContext('2d');
       const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
-      grad.addColorStop(0, 'rgba(255, 240, 180, 1)');
-      grad.addColorStop(0.3, 'rgba(255, 140, 20, 0.8)');
+      grad.addColorStop(0, 'rgba(235, 255, 240, 1)');
+      grad.addColorStop(0.3, 'rgba(34, 255, 102, 0.85)');
       grad.addColorStop(1, 'transparent');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 64, 64);
@@ -23890,6 +23902,19 @@ window.game = this;
         });
       }
 
+      if (this.dom.beingGiftShopYesBtn) {
+        this.dom.beingGiftShopYesBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.handleBeingGiftShopChoice(true);
+        });
+      }
+      if (this.dom.beingGiftShopNoBtn) {
+        this.dom.beingGiftShopNoBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.handleBeingGiftShopChoice(false);
+        });
+      }
+
       // Start Screen Options & Settings Bubbles
       if (this.dom.optionsBubbleBtn) {
         this.dom.optionsBubbleBtn.addEventListener('click', (e) => {
@@ -24103,7 +24128,7 @@ window.game = this;
       });
 
       window.addEventListener('click', () => {
-        if (this.gameStarted && !this.isExaminingArt && !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !this.isGameOver && !this.isVictory) {
+        if (this.gameStarted && !this.isExaminingArt && !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
           if (!this.isPointerLocked && !this.isNativeLocked) {
             this.requestNativeOrBrowserLock();
           }
@@ -24152,7 +24177,7 @@ window.game = this;
             return;
           }
           if (this.gameStarted && !this.isGameOver && !this.isVictory && !this.isExaminingArt &&
-              !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending) {
+              !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
             this.pauseGame();
             this.lastPointerLockExitTime = performance.now();
           }
@@ -24192,7 +24217,7 @@ window.game = this;
       });
 
       window.addEventListener('mousemove', (e) => {
-        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene) {
+        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene || (this.beingDoorEvent && this.beingDoorEvent.active)) {
           this.lastClientX = null;
           this.lastClientY = null;
           return;
@@ -24214,13 +24239,13 @@ window.game = this;
 
       window.addEventListener('wheel', (e) => {
         if (!this.gameStarted || !this.isThirdPersonView() || this.isPaused || this.isGameOver || this.isVictory ||
-            this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen) return;
+            this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
         e.preventDefault();
         this.zoomThirdPersonCamera(e.deltaY);
       }, { passive: false });
 
       window.addEventListener('mousedown', (e) => {
-        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene || this.isRelicCutscenePending) return;
+        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene || this.isRelicCutscenePending || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
 
         // Ensure browser lock is requested if not locked, without blocking gameplay action
         if (!this.isPointerLocked && !this.isNativeLocked) {
@@ -24249,6 +24274,21 @@ window.game = this;
       window.addEventListener('keydown', (e) => {
         // Block all input during cutscene
         if (this.isPlayingCutscene || this.isRelicCutscenePending) return;
+
+        // Scripted front-door Gift Shop encounter with The Being
+        if (this.beingDoorEvent && this.beingDoorEvent.active) {
+          if (this.beingDoorEvent.phase === 'ASK' && !e.repeat) {
+            if (e.code === 'KeyY' || e.code === 'Digit1') {
+              e.preventDefault();
+              this.handleBeingGiftShopChoice(true);
+            } else if (e.code === 'KeyN' || e.code === 'Digit2') {
+              e.preventDefault();
+              this.handleBeingGiftShopChoice(false);
+            }
+          }
+          e.preventDefault();
+          return;
+        }
 
         // If user is focused inside an input element (such as the Join Room Code box), do not capture or preventDefault
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
@@ -24331,7 +24371,7 @@ window.game = this;
           e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight'
         );
         if (isMovementOrActionKey && this.gameStarted && !this.isPaused && !this.isExaminingArt && !this.isExaminingGiftShop &&
-            !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isGameOver && !this.isVictory) {
+            !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
           if (!this.isPointerLocked && !this.isNativeLocked) {
             this.requestNativeOrBrowserLock();
           }
@@ -25681,6 +25721,9 @@ window.game = this;
 
     finishLadderClimb(x, y, z, targetFloor) {
       this.playerFloor = targetFloor;
+      if (targetFloor === CONFIG.ATTIC_FLOOR) {
+        this.hasVisitedGiftShop = true;
+      }
       this.playerPos.set(x, y, z);
       this.playerVelocity.set(0, 0, 0);
       this.isGrounded = true;
@@ -26267,6 +26310,12 @@ window.game = this;
         return;
       }
 
+      // Scripted front-door Gift Shop encounter with The Being
+      if (this.beingDoorEvent && this.beingDoorEvent.active) {
+        this.updateBeingGiftShopDoorEvent(delta);
+        return;
+      }
+
       if (this.isNoClipMode) {
         // Garry's Mod style 3D free flight
         const wantsBoost = !!(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
@@ -26728,7 +26777,26 @@ window.game = this;
         this.updateInteractionPrompt();
       }
 
-      if (this.exitUnlocked && this.playerFloor === 0 && this.playerPos.z > 27.8 && Math.abs(this.playerPos.x + 10.0) < 1.6) {
+      if (
+        this.exitUnlocked &&
+        !this.hasVisitedGiftShop &&
+        !this.giftShopDoorEventTriggered &&
+        !this.isMuseumMode &&
+        !this.isSpectatorMode &&
+        !this.isNoClipMode &&
+        this.finalFight &&
+        this.finalFight.active &&
+        this.finalFight.loaded &&
+        this.playerFloor === 0 &&
+        this.playerPos.z > 23.2 &&
+        this.playerPos.z < 27.7 &&
+        Math.abs(this.playerPos.x + 10.0) < 3.2
+      ) {
+        this.startBeingGiftShopDoorEvent();
+        return;
+      }
+
+      if (this.exitUnlocked && !(this.beingDoorEvent && this.beingDoorEvent.active) && this.playerFloor === 0 && this.playerPos.z > 27.8 && Math.abs(this.playerPos.x + 10.0) < 1.6) {
         this.triggerVictory();
       }
 
@@ -26752,6 +26820,212 @@ window.game = this;
 
       this.updateWeaponViewmodel(delta, isMoving);
       this.updateLeftHandViewmodel(delta, isMoving);
+      this.updateHud();
+    }
+
+    _computeLookAtBeing(beingPos, beingHeight) {
+      const bx = beingPos.x;
+      const by = beingPos.y + Math.min(3.4, (beingHeight || 4.4) * 0.72);
+      const bz = beingPos.z;
+      const dx = bx - this.playerPos.x;
+      const dy = by - this.playerPos.y;
+      const dz = bz - this.playerPos.z;
+      const horiz = Math.max(0.001, Math.hypot(dx, dz));
+      return {
+        yaw: Math.atan2(-dx, -dz),
+        pitch: Math.max(-0.55, Math.min(0.65, Math.atan2(dy, horiz)))
+      };
+    }
+
+    startBeingGiftShopDoorEvent() {
+      if (!this.finalFight) return;
+      this.giftShopDoorEventTriggered = true;
+      this.playerVelocity.set(0, 0, 0);
+      this.isSprinting = false;
+      this.keys = {};
+      this.setInteractPrompt(null);
+
+      this.finalFight.startGiftShopAsk(this.playerPos);
+
+      const look = this._computeLookAtBeing(this.finalFight.pos, this.finalFight.height);
+      this.beingDoorEvent = {
+        active: true,
+        phase: 'TURN',
+        timer: 0,
+        startYaw: this.playerYaw,
+        startPitch: this.playerPitch,
+        targetYaw: look.yaw,
+        targetPitch: look.pitch,
+        fadeStarted: false
+      };
+    }
+
+    handleBeingGiftShopChoice(saidYes) {
+      const ev = this.beingDoorEvent;
+      if (!ev || !ev.active || ev.phase !== 'ASK') return;
+
+      if (saidYes) {
+        if (this.dom.beingGiftShopActions) {
+          this.dom.beingGiftShopActions.style.display = 'none';
+        }
+        if (this.dom.beingGiftShopText) {
+          this.dom.beingGiftShopText.textContent = 'Good';
+        }
+        ev.phase = 'GOOD_RESPONSE';
+        ev.timer = 0;
+      } else {
+        if (this.dom.beingGiftShopPrompt) {
+          this.dom.beingGiftShopPrompt.classList.add('hidden');
+        }
+        if (this.dom.beingGiftShopActions) {
+          this.dom.beingGiftShopActions.style.display = 'flex';
+        }
+        if (this.finalFight) {
+          this.finalFight.startGiftShopDart();
+        }
+        ev.phase = 'DART';
+        ev.timer = 0;
+        ev.fadeStarted = false;
+      }
+    }
+
+    updateBeingGiftShopDoorEvent(delta) {
+      const ev = this.beingDoorEvent;
+      if (!ev || !ev.active) return;
+
+      this.playerVelocity.set(0, 0, 0);
+      this.isSprinting = false;
+
+      if (ev.phase === 'TURN') {
+        ev.timer += delta;
+        const k = Math.min(1, ev.timer / 0.65);
+        const s = k * k * (3 - 2 * k);
+        this.playerYaw = this.lerpAngle(ev.startYaw, ev.targetYaw, s);
+        this.playerPitch = THREE.MathUtils.lerp(ev.startPitch, ev.targetPitch, s);
+        if (k >= 1) {
+          ev.phase = 'ASK';
+          ev.timer = 0;
+          this.releaseNativeOrBrowserLock();
+          if (this.dom.beingGiftShopText) {
+            this.dom.beingGiftShopText.textContent = 'Did you make sure to visit the gift shop?';
+          }
+          if (this.dom.beingGiftShopActions) {
+            this.dom.beingGiftShopActions.style.display = 'flex';
+          }
+          if (this.dom.beingGiftShopPrompt) {
+            this.dom.beingGiftShopPrompt.classList.remove('hidden');
+          }
+        }
+      } else if (ev.phase === 'ASK') {
+        this.playerYaw = ev.targetYaw;
+        this.playerPitch = ev.targetPitch;
+      } else if (ev.phase === 'GOOD_RESPONSE') {
+        ev.timer += delta;
+        this.playerYaw = ev.targetYaw;
+        this.playerPitch = ev.targetPitch;
+        if (ev.timer >= 1.6) {
+          if (this.dom.beingGiftShopPrompt) {
+            this.dom.beingGiftShopPrompt.classList.add('hidden');
+          }
+          if (this.dom.beingGiftShopActions) {
+            this.dom.beingGiftShopActions.style.display = 'flex';
+          }
+          ev.active = false;
+          ev.phase = null;
+          if (this.finalFight) {
+            this.finalFight.resumeFromGiftShopEvent();
+          }
+          this.requestNativeOrBrowserLock();
+        }
+      } else if (ev.phase === 'DART') {
+        ev.timer += delta;
+        if (this.finalFight) {
+          const look = this._computeLookAtBeing(this.finalFight.pos, this.finalFight.height);
+          this.playerYaw = look.yaw;
+          this.playerPitch = look.pitch;
+        }
+        if (ev.timer >= 0.10 && !ev.fadeStarted) {
+          ev.fadeStarted = true;
+          const overlay = this.dom.cinemaFadeOverlay;
+          if (overlay) {
+            overlay.style.transition = 'opacity 0.45s ease-in';
+            overlay.classList.add('active');
+          }
+        }
+        if (ev.timer >= 0.60) {
+          this.hasVisitedGiftShop = true;
+          const fl = CONFIG.ATTIC_FLOOR;
+          const y0 = fl * CONFIG.FLOOR_HEIGHT;
+          const spawnX = 17.5;
+          const spawnZ = -16.5;
+          const beingX = 25.4;
+          const beingZ = -11.5;
+
+          this.playerFloor = fl;
+          this.playerPos.set(spawnX, y0 + CONFIG.PLAYER.CAMERA_HEIGHT, spawnZ);
+          this.playerVelocity.set(0, 0, 0);
+          this.isGrounded = true;
+          this.isFalling = false;
+          this.isSprinting = false;
+          this.playerStairState = { active: null, baseFloor: fl };
+          this.currentCamHeight = CONFIG.PLAYER.CAMERA_HEIGHT;
+
+          const lookX = 24.0;
+          const lookZ = -11.2;
+          this.playerYaw = Math.atan2(-(lookX - spawnX), -(lookZ - spawnZ));
+          this.playerPitch = 0.08;
+
+          this.updateRelicFloorVisibility();
+          if (this.updateGiftShopSecurityCamera) {
+            this.updateGiftShopSecurityCamera();
+          }
+          if (this.finalFight) {
+            this.finalFight.enterGiftShopWatch(beingX, beingZ, fl);
+          }
+          if (this.updateGiftShopAudio) {
+            this.updateGiftShopAudio();
+          }
+          this.showFloorNotification(fl);
+
+          ev.phase = 'FADE_HOLD';
+          ev.timer = 0;
+        }
+      } else if (ev.phase === 'FADE_HOLD') {
+        ev.timer += delta;
+        if (ev.timer >= 0.35) {
+          const overlay = this.dom.cinemaFadeOverlay;
+          if (overlay) {
+            overlay.style.transition = 'opacity 0.85s ease-out';
+            overlay.classList.remove('active');
+          }
+          ev.phase = 'FADE_IN';
+          ev.timer = 0;
+        }
+      } else if (ev.phase === 'FADE_IN') {
+        ev.timer += delta;
+        if (ev.timer >= 0.85) {
+          const overlay = this.dom.cinemaFadeOverlay;
+          if (overlay) {
+            overlay.style.transition = '';
+          }
+          ev.active = false;
+          ev.phase = null;
+          this.requestNativeOrBrowserLock();
+        }
+      }
+
+      const thirdPerson = this.isThirdPersonView();
+      if (!thirdPerson) {
+        this.camera.position.copy(this.playerPos);
+        this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+      }
+      this.updatePlayerCharacter(delta, false);
+      if (thirdPerson) {
+        this.updateThirdPersonCamera(delta);
+      }
+      this.updateFlashlight();
+      this.updateWeaponViewmodel(delta, false);
+      this.updateLeftHandViewmodel(delta, false);
       this.updateHud();
     }
 
@@ -28234,6 +28508,284 @@ window.game = this;
       if (visibleHits.length > 0) {
         this.shotsHit++;
         visibleHits[0].hit();
+      }
+
+      // Spawn visible green sparkling projectile from the weapon muzzle (works in 1st & 3rd person)
+      let targetPoint = null;
+      if (visibleHits.length > 0) {
+        targetPoint = visibleHits[0].hitPoint.clone();
+      } else {
+        let closestWallDist = 48;
+        let closestWallPt = null;
+        if (this.colliders) {
+          const hitBuf = new THREE.Vector3();
+          const boxBuf = new THREE.Box3();
+          for (const c of this.colliders) {
+            if ((c.floor !== 'all' && c.floor !== this.playerFloor) || c.type !== 'box') continue;
+            if (c.minY === undefined || c.maxY === undefined) continue;
+            boxBuf.min.set(c.minX, c.minY, c.minZ);
+            boxBuf.max.set(c.maxX, c.maxY, c.maxZ);
+            if (raycaster.ray.intersectBox(boxBuf, hitBuf)) {
+              const d = raycaster.ray.origin.distanceTo(hitBuf);
+              if (d > 0.35 && d < closestWallDist) {
+                closestWallDist = d;
+                closestWallPt = hitBuf.clone();
+              }
+            }
+          }
+        }
+        targetPoint = closestWallPt || raycaster.ray.origin.clone().addScaledVector(raycaster.ray.direction, 48);
+      }
+
+      const projOrigin = this.getWeaponProjectileOrigin();
+      this.spawnGreenProjectile(projOrigin, targetPoint);
+    }
+
+    _ensureGreenProjectileAssets() {
+      if (this._greenProjectileAssets) return this._greenProjectileAssets;
+
+      const cvs = document.createElement('canvas');
+      cvs.width = 64;
+      cvs.height = 64;
+      const ctx = cvs.getContext('2d');
+
+      const glow = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+      glow.addColorStop(0, 'rgba(245, 255, 248, 1)');
+      glow.addColorStop(0.28, 'rgba(64, 255, 128, 0.92)');
+      glow.addColorStop(0.62, 'rgba(16, 210, 82, 0.38)');
+      glow.addColorStop(1, 'rgba(0, 180, 60, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 64, 64);
+
+      // Crisp 4-point star sparkle cross
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(32, 4);
+      ctx.lineTo(35, 29);
+      ctx.lineTo(60, 32);
+      ctx.lineTo(35, 35);
+      ctx.lineTo(32, 60);
+      ctx.lineTo(29, 35);
+      ctx.lineTo(4, 32);
+      ctx.lineTo(29, 29);
+      ctx.closePath();
+      ctx.fill();
+
+      const sparkleTex = new THREE.CanvasTexture(cvs);
+      const coreGeo = new THREE.SphereGeometry(0.055, 10, 10);
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xeafff0 });
+      const streakGeo = new THREE.CylinderGeometry(0.022, 0.045, 0.42, 8);
+      streakGeo.rotateX(Math.PI / 2);
+      const streakMat = new THREE.MeshBasicMaterial({
+        color: 0x22ff66,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const haloMat = new THREE.SpriteMaterial({
+        map: sparkleTex,
+        color: 0x34ff77,
+        transparent: true,
+        opacity: 0.95,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+
+      this._greenProjectileAssets = { sparkleTex, coreGeo, coreMat, streakGeo, streakMat, haloMat };
+      return this._greenProjectileAssets;
+    }
+
+    getWeaponProjectileOrigin() {
+      const origin = new THREE.Vector3();
+      if (this.camera) this.camera.updateMatrixWorld(true);
+
+      if (!this.isThirdPersonView()) {
+        const fwd = new THREE.Vector3(0, 0, -1);
+        if (this.camera) fwd.applyQuaternion(this.camera.quaternion).normalize();
+        if (this.muzzleFlash) {
+          this.muzzleFlash.updateMatrixWorld(true);
+          this.muzzleFlash.getWorldPosition(origin);
+          origin.addScaledVector(fwd, 0.12);
+          return origin;
+        }
+        const rgt = new THREE.Vector3(1, 0, 0);
+        const up = new THREE.Vector3(0, 1, 0);
+        if (this.camera) {
+          rgt.applyQuaternion(this.camera.quaternion).normalize();
+          up.applyQuaternion(this.camera.quaternion).normalize();
+          origin.copy(this.camera.position);
+        } else {
+          origin.copy(this.playerPos);
+        }
+        origin.addScaledVector(rgt, 0.22).addScaledVector(up, -0.12).addScaledVector(fwd, 0.45);
+        return origin;
+      }
+
+      const fwdX = -Math.sin(this.playerYaw);
+      const fwdZ = -Math.cos(this.playerYaw);
+      const rgtX = Math.cos(this.playerYaw);
+      const rgtZ = -Math.sin(this.playerYaw);
+      const isBeing = (typeof this.isUniquePlayerCharacter === 'function') && this.isUniquePlayerCharacter();
+      const originY = isBeing ? (this.playerPos.y - 0.55) : (this.playerPos.y - 0.26);
+      origin.set(
+        this.playerPos.x + fwdX * 0.65 + rgtX * 0.28,
+        originY,
+        this.playerPos.z + fwdZ * 0.65 + rgtZ * 0.28
+      );
+      return origin;
+    }
+
+    spawnGreenSparkle(pos, vel, life, scale) {
+      if (!this.scene) return;
+      const assets = this._ensureGreenProjectileAssets();
+      const tints = [0x22ff66, 0x6effa0, 0x00e65b, 0xd9ffe6];
+      const tint = tints[Math.floor(Math.random() * tints.length)];
+      const mat = new THREE.SpriteMaterial({
+        map: assets.sparkleTex,
+        color: tint,
+        transparent: true,
+        opacity: 1,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(pos);
+      sprite.scale.set(scale, scale, 1);
+      this.scene.add(sprite);
+
+      this.greenSparkles.push({
+        sprite,
+        vel: vel.clone(),
+        life,
+        maxLife: life,
+        baseScale: scale,
+        phase: Math.random() * Math.PI * 2
+      });
+
+      while (this.greenSparkles.length > 220) {
+        const oldest = this.greenSparkles.shift();
+        if (oldest && oldest.sprite) {
+          this.scene.remove(oldest.sprite);
+          if (oldest.sprite.material) oldest.sprite.material.dispose();
+        }
+      }
+    }
+
+    spawnGreenProjectile(origin, targetPoint) {
+      if (!this.scene) return;
+      const assets = this._ensureGreenProjectileAssets();
+
+      const group = new THREE.Group();
+      const coreMesh = new THREE.Mesh(assets.coreGeo, assets.coreMat);
+      const streakMesh = new THREE.Mesh(assets.streakGeo, assets.streakMat);
+      const haloSprite = new THREE.Sprite(assets.haloMat);
+      haloSprite.scale.set(0.42, 0.42, 1);
+
+      group.add(coreMesh);
+      group.add(streakMesh);
+      group.add(haloSprite);
+
+      group.position.copy(origin);
+      group.lookAt(targetPoint);
+      this.scene.add(group);
+
+      const dir = new THREE.Vector3().subVectors(targetPoint, origin);
+      const totalDist = Math.min(55, Math.max(0.5, dir.length()));
+      if (dir.lengthSq() > 1e-6) {
+        dir.normalize();
+      } else {
+        dir.set(0, 0, -1);
+      }
+
+      this.greenProjectiles.push({
+        group,
+        pos: origin.clone(),
+        dir,
+        speed: 46.0,
+        traveled: 0,
+        maxDist: totalDist,
+        sparkleAccum: 0,
+        targetPoint: targetPoint.clone()
+      });
+
+      for (let i = 0; i < 4; i++) {
+        const puffVel = new THREE.Vector3(
+          dir.x * (2.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.8,
+          dir.y * (2.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.8,
+          dir.z * (2.5 + Math.random() * 2.5) + (Math.random() - 0.5) * 1.8
+        );
+        this.spawnGreenSparkle(origin, puffVel, 0.18 + Math.random() * 0.14, 0.14 + Math.random() * 0.10);
+      }
+    }
+
+    updateGreenProjectiles(delta) {
+      if (this.greenProjectiles && this.greenProjectiles.length > 0) {
+        for (let i = this.greenProjectiles.length - 1; i >= 0; i--) {
+          const p = this.greenProjectiles[i];
+          const step = Math.min(p.speed * delta, Math.max(0, p.maxDist - p.traveled));
+          p.pos.addScaledVector(p.dir, step);
+          p.traveled += step;
+          p.group.position.copy(p.pos);
+          if (p.group.children[1]) {
+            p.group.children[1].rotation.z += delta * 18;
+          }
+
+          p.sparkleAccum += delta;
+          while (p.sparkleAccum >= 0.012) {
+            p.sparkleAccum -= 0.012;
+            for (let s = 0; s < 2; s++) {
+              const sPos = new THREE.Vector3(
+                p.pos.x + (Math.random() - 0.5) * 0.12,
+                p.pos.y + (Math.random() - 0.5) * 0.12,
+                p.pos.z + (Math.random() - 0.5) * 0.12
+              );
+              const sVel = new THREE.Vector3(
+                (Math.random() - 0.5) * 1.6 - p.dir.x * 0.8,
+                (Math.random() - 0.5) * 1.6 - p.dir.y * 0.8,
+                (Math.random() - 0.5) * 1.6 - p.dir.z * 0.8
+              );
+              this.spawnGreenSparkle(sPos, sVel, 0.24 + Math.random() * 0.18, 0.10 + Math.random() * 0.12);
+            }
+          }
+
+          if (p.traveled >= p.maxDist) {
+            for (let b = 0; b < 12; b++) {
+              const burstVel = new THREE.Vector3(
+                (Math.random() - 0.5) * 4.2,
+                (Math.random() - 0.5) * 4.2 + 0.6,
+                (Math.random() - 0.5) * 4.2
+              );
+              this.spawnGreenSparkle(p.targetPoint, burstVel, 0.26 + Math.random() * 0.20, 0.14 + Math.random() * 0.16);
+            }
+            if (this.scene) this.scene.remove(p.group);
+            this.greenProjectiles.splice(i, 1);
+          }
+        }
+      }
+
+      if (this.greenSparkles && this.greenSparkles.length > 0) {
+        const now = performance.now() * 0.001;
+        for (let i = this.greenSparkles.length - 1; i >= 0; i--) {
+          const sp = this.greenSparkles[i];
+          sp.life -= delta;
+          if (sp.life <= 0) {
+            if (this.scene) this.scene.remove(sp.sprite);
+            if (sp.sprite.material) sp.sprite.material.dispose();
+            this.greenSparkles.splice(i, 1);
+            continue;
+          }
+          sp.sprite.position.addScaledVector(sp.vel, delta);
+          sp.vel.multiplyScalar(Math.max(0, 1 - delta * 3.2));
+          sp.vel.y += delta * 0.45;
+          const progress = 1 - (sp.life / sp.maxLife);
+          const twinkle = 0.75 + 0.35 * Math.sin(now * 28 + sp.phase);
+          const sc = sp.baseScale * (1 - progress * 0.65) * twinkle;
+          sp.sprite.scale.set(sc, sc, 1);
+          if (sp.sprite.material) {
+            sp.sprite.material.opacity = Math.max(0, 1 - progress);
+          }
+        }
       }
     }
 
@@ -29998,6 +30550,13 @@ window.game = this;
           this.updatePlayer(delta);
         } catch (e) {
           console.error("Player update error:", e);
+        }
+        try {
+          if (this.updateGreenProjectiles) {
+            this.updateGreenProjectiles(delta);
+          }
+        } catch (e) {
+          console.error("Projectile update error:", e);
         }
         try {
           if (this.isSafeRoomActive) {

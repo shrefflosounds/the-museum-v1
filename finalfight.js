@@ -180,6 +180,70 @@
       this._play('Idle');
     }
 
+    // ------------------------------------------------------------------ gift shop encounter modes
+    startGiftShopAsk(playerPos) {
+      const g = this.g;
+      this.active = true;
+      this.jump = null;
+      this.attack = null;
+      if (this.model) this.model.rotation.x = 0;
+      this.path = [];
+
+      const dPlayer = Math.hypot(this.pos.x - playerPos.x, this.pos.z - playerPos.z);
+      const alreadyBehind = (
+        this.floor === 0 &&
+        this.pos.z < playerPos.z - 2.0 &&
+        dPlayer >= 2.4 &&
+        dPlayer <= 8.5 &&
+        g.gridLOS &&
+        g.gridLOS(0, playerPos, this.pos)
+      );
+
+      if (!alreadyBehind) {
+        const tx = Math.max(-11.5, Math.min(-8.5, playerPos.x));
+        const tz = Math.max(17.5, playerPos.z - 4.5);
+        const free = this._freeNear(0, tx, tz);
+        this.floor = 0;
+        this.stairState = { active: null, baseFloor: 0 };
+        this.pos.set(free.x, 0, free.z);
+      }
+
+      this.yaw = Math.atan2(playerPos.x - this.pos.x, playerPos.z - this.pos.z);
+      this.mode = 'GIFT_SHOP_ASK';
+      this._play('Idle');
+      this._commit();
+    }
+
+    startGiftShopDart() {
+      this.mode = 'GIFT_SHOP_DART';
+      this.jump = null;
+      this.attack = null;
+      this._play('Run', 2.4);
+    }
+
+    enterGiftShopWatch(x, z, floor) {
+      this.floor = floor;
+      this.stairState = { active: null, baseFloor: floor };
+      this.pos.set(x, floor * CONFIG_FH(), z);
+      this.path = [];
+      this.jump = null;
+      this.attack = null;
+      if (this.model) this.model.rotation.x = 0;
+      this.mode = 'GIFT_SHOP_WATCH';
+      this.yaw = (this.g.giftShopSecurityCamHead)
+        ? this.g.giftShopSecurityCamHead.rotation.y
+        : Math.atan2(this.g.playerPos.x - x, this.g.playerPos.z - z);
+      this._play('Idle');
+      this._commit();
+    }
+
+    resumeFromGiftShopEvent() {
+      if (this.model) this.model.rotation.x = 0;
+      this.mode = 'LEAD';
+      this.modeTimer = rand(4, 8);
+      this.path = [];
+    }
+
     // ------------------------------------------------------------------ helpers
     _dist2D(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
@@ -528,6 +592,50 @@
         this.model.scale.y = this.baseScale * sq;
       } else if (this.model.scale.y !== this.baseScale) {
         this.model.scale.y = this.baseScale;
+      }
+
+      if (this.mode === 'GIFT_SHOP_ASK') {
+        this._faceTowards(g.playerPos.x, g.playerPos.z, delta, 12);
+        this.model.rotation.x = 0;
+        this._play('Idle');
+        this._commit();
+        return;
+      }
+
+      if (this.mode === 'GIFT_SHOP_DART') {
+        const dx = g.playerPos.x - this.pos.x;
+        const dz = g.playerPos.z - this.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.001) {
+          this.yaw = Math.atan2(dx, dz);
+        }
+        this.model.rotation.x = 0.22;
+        if (d > 0.85) {
+          const step = Math.min(d - 0.85, 19.0 * delta);
+          this.pos.x += (dx / d) * step;
+          this.pos.z += (dz / d) * step;
+        }
+        this._play('Run', 2.4);
+        this._commit();
+        return;
+      }
+
+      if (this.mode === 'GIFT_SHOP_WATCH') {
+        if (g.playerFloor !== this.floor) {
+          this.model.rotation.x = 0;
+          this.mode = 'LEAD';
+          this.modeTimer = rand(3, 6);
+        } else {
+          if (g.giftShopSecurityCamHead) {
+            this.yaw = g.giftShopSecurityCamHead.rotation.y;
+            this.model.rotation.x = Math.max(-0.12, Math.min(0.18, g.giftShopSecurityCamHead.rotation.x * 0.25));
+          } else {
+            this.yaw = Math.atan2(g.playerPos.x - this.pos.x, g.playerPos.z - this.pos.z);
+          }
+          this._play('Idle');
+          this._commit();
+          return;
+        }
       }
 
       // Inter-floor following & leash:

@@ -10,6 +10,51 @@
   <link rel="icon" type="image/png" href="icon.png">
   <link rel="stylesheet" href="fonts.css?v=1.0.0">
   <link rel="stylesheet" href="style.css?v=2.6.9-1795819450">
+  <style>
+    #being-giftshop-prompt {
+      position: fixed;
+      bottom: 8%;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 95000;
+      width: calc(100vw - 32px);
+      max-width: 520px;
+      padding: 22px 26px;
+      background: rgba(8, 10, 16, 0.90);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 10px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.75);
+      text-align: center;
+      pointer-events: auto;
+    }
+    #being-giftshop-prompt.hidden {
+      display: none !important;
+    }
+    #being-giftshop-text {
+      margin: 0 0 16px 0;
+      color: #f1f5f9;
+      font-size: 1.2rem;
+      letter-spacing: 0.03em;
+      line-height: 1.4;
+    }
+    #being-giftshop-actions {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 16px;
+    }
+    .being-choice-btn {
+      min-width: 120px;
+      padding: 10px 24px;
+      cursor: pointer;
+    }
+    .being-choice-btn:hover {
+      border-color: rgba(255, 255, 255, 0.65);
+      filter: brightness(1.15);
+    }
+  </style>
 </head>
 <body>
   <!-- 3D Render Canvas & Video Installation Layer -->
@@ -33,6 +78,15 @@
 
   <!-- Fullscreen Portal / Saferoom Fade Overlay -->
   <div id="portal-fade-overlay"></div>
+
+  <!-- The Being: Front Door Gift Shop Question Prompt -->
+  <div id="being-giftshop-prompt" class="hidden" role="dialog" aria-live="polite">
+    <p id="being-giftshop-text">Did you make sure to visit the gift shop?</p>
+    <div id="being-giftshop-actions">
+      <button id="being-giftshop-yes" class="museum-btn being-choice-btn" type="button">YES</button>
+      <button id="being-giftshop-no" class="museum-btn being-choice-btn" type="button">NO</button>
+    </div>
+  </div>
 
   <!-- Mobile / Phone Block Overlay -->
   <div id="mobile-block-screen">
@@ -470,15 +524,15 @@
   <script src="libs/mqtt.min.js"></script>
   <script src="multiplayer.js?v=2.5.1"></script>
   <script src="character_select.js?v=2.2.2"></script>
-  <script src="finalfight.js?v=1.3.3"></script>
+  <script src="finalfight.js?v=1.3.4"></script>
     <!-- Museum Game Engine -->
   <script src="text_loader.js?v=615_1795052000"></script>
   <script type="module">
     import * as CANNON from './libs/cannon-es.js';
     window.CANNON = CANNON;
-    window._ASSET_VERSION = '2.9.1796338900';
+    window._ASSET_VERSION = '2.9.1796338902';
     const gameScript = document.createElement('script');
-    gameScript.src = 'game.js?v=2.9.1796338900';
+    gameScript.src = 'game.js?v=2.9.1796338902';
     document.body.appendChild(gameScript);
   </script>
 </body>
