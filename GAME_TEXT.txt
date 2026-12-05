@@ -253,6 +253,7 @@ gameover.title = EXHIBIT CASUALTY
 gameover.text = You were beaten to death
 gameover.text.fire = You were burned to death
 gameover.text.dog = You were bitten to death
+gameover.text.smack = You were smacked to death
 gameover.relics_label = Relics Recovered:
 gameover.relics_out_of = / {total}
 gameover.time_label = Playtime:

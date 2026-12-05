@@ -10285,7 +10285,7 @@ window.game = this;
               this.showSystemNotification('REem8: "That is enough."', 3500);
 
               if (this.health <= 0) {
-                this.triggerGameOver();
+                this.triggerGameOver('smack');
               }
             } else {
               // Whiff sound if player backed up in time
@@ -30830,6 +30830,8 @@ window.game = this;
             deathSubEl.textContent = T('gameover.text.fire', 'You were burned to death');
           } else if (cause === 'dog') {
             deathSubEl.textContent = T('gameover.text.dog', 'You were bitten to death');
+          } else if (cause === 'smack') {
+            deathSubEl.textContent = T('gameover.text.smack', 'You were smacked to death');
           } else {
             deathSubEl.textContent = T('gameover.text', 'You were beaten to death');
           }
