@@ -1528,7 +1528,7 @@
         LUNGE_COOLDOWN: 5.5,
         DETECT_RANGE: 62.0,
         ATTACK_RANGE: 2.55,
-        ATTACK_DAMAGE: 40,
+        ATTACK_DAMAGE: 30,
         ATTACK_COOLDOWN: 0.78,
         MAX_HP: 160,
         SENSE_INTERVAL: 2.2,
@@ -23517,11 +23517,22 @@ window.game = this;
     }
 
     randomizeSmittySpawn() {
-      // Pick a random room on upper floors (Floor 1, 2, or 3) so player isn't ambushed at start
+      // Pick a random room on upper floors (Floor 1, 2, or 3; never attic) far from player
       const upperNodes = this.navNodes.filter(
-        (n) => n.floor >= 1 && !n.tag.includes('Mid') && !n.tag.includes('Stair') && !n.tag.includes('stair')
+        (n) => n.floor >= 1 && n.floor < CONFIG.NUM_FLOORS &&
+               !n.tag.includes('Mid') && !n.tag.includes('Stair') && !n.tag.includes('stair') &&
+               !n.tag.includes('Base') && !n.tag.includes('door') && !n.tag.includes('portal') && !n.tag.includes('ext')
       );
-      const pool = upperNodes.length > 0 ? upperNodes : this.navNodes;
+      let pool = upperNodes.filter((n) => {
+        const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+        return n.floor >= 2 && d >= 24;
+      });
+      if (pool.length === 0) {
+        pool = upperNodes.filter((n) => Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z) >= 22);
+      }
+      if (pool.length === 0) {
+        pool = upperNodes.length > 0 ? upperNodes : this.navNodes;
+      }
       const spawnNode = pool[Math.floor(Math.random() * pool.length)];
       this.smittyFloor = spawnNode.floor;
       this.smittyPos.set(spawnNode.x, spawnNode.floor * CONFIG.FLOOR_HEIGHT, spawnNode.z);
@@ -23532,6 +23543,23 @@ window.game = this;
         this.smittyMesh.visible = !this.smittyEnabled ? false : (this.isSmittyXray ? true : (this.smittyFloor === this.playerFloor));
       }
       this.pickNextPatrolNode();
+    }
+
+    ensureSmittySafeAfterIntro() {
+      if (!this.smittyEnabled) return;
+      this.graceTimer = 15.0;
+      this.smittyState = 'PATROL';
+      this.smittyPath = [];
+      this.smittyStunTimer = 0;
+
+      const dist = this.smittyPos ? Math.hypot(this.smittyPos.x - this.playerPos.x, this.smittyPos.z - this.playerPos.z) : 0;
+      if (
+        this.smittyFloor === 0 ||
+        this.smittyFloor >= CONFIG.NUM_FLOORS ||
+        (this.smittyFloor === 1 && dist < 26)
+      ) {
+        this.randomizeSmittySpawn();
+      }
     }
 
     playSmittyAnimation(name, duration = 0.25, timeScale = 1.0) {
@@ -23678,6 +23706,7 @@ window.game = this;
         this.audio.startGameplayAudio();
         this.audio.fadeOutMenuMusic(0.45);
         this.setSmittyMode(this.smittyEnabled);
+        this.ensureSmittySafeAfterIntro();
         this.showFloorNotification(this.playerFloor);
         this.updateHud();
         this.requestNativeOrBrowserLock();
@@ -29057,7 +29086,7 @@ window.game = this;
       }
     }
 
-    relocateSmittyForFrenzyAmbush(preferSameFloor = true) {
+    relocateSmittyForFrenzyAmbush(preferSameFloor = true, minDist = 26) {
       if (!this.navNodes || this.navNodes.length === 0) return;
       if (!this.navGrid) this.buildObstacleGrid();
       const targetFloor = (this.playerFloor === CONFIG.ATTIC_FLOOR)
@@ -29072,23 +29101,44 @@ window.game = this;
       if (roomNodes.length === 0) return;
 
       const sameFloorNodes = roomNodes.filter((n) => n.floor === targetFloor);
-      let candidates = sameFloorNodes.filter((n) => {
-        const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
-        return d >= 18 && d <= 34 && !this.gridLOS(targetFloor, this.playerPos, n);
-      });
-      if (candidates.length === 0) {
+      let candidates = [];
+
+      if (!preferSameFloor) {
+        candidates = roomNodes.filter((n) => {
+          const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+          return Math.abs(n.floor - targetFloor) === 1 && d >= 22;
+        });
+        if (candidates.length === 0) {
+          candidates = sameFloorNodes.filter((n) => {
+            const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+            return d >= minDist && !this.gridLOS(targetFloor, this.playerPos, n);
+          });
+        }
+        if (candidates.length === 0) {
+          candidates = sameFloorNodes.filter((n) => Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z) >= minDist - 2);
+        }
+        if (candidates.length === 0) {
+          candidates = roomNodes.filter((n) => Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z) >= 20);
+        }
+      } else {
         candidates = sameFloorNodes.filter((n) => {
           const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
-          return d >= 16 && d <= 40;
+          return d >= minDist && d <= 46 && !this.gridLOS(targetFloor, this.playerPos, n);
         });
+        if (candidates.length === 0) {
+          candidates = sameFloorNodes.filter((n) => {
+            const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+            return d >= Math.max(22, minDist - 4) && d <= 50;
+          });
+        }
+        if (candidates.length === 0) {
+          candidates = roomNodes.filter((n) => {
+            const d = Math.hypot(n.x - this.playerPos.x, n.z - this.playerPos.z);
+            return Math.abs(n.floor - targetFloor) === 1 && d >= 18;
+          });
+        }
       }
-      if (candidates.length === 0) {
-        const fallbackFloor = Math.max(0, targetFloor - 1);
-        candidates = roomNodes.filter((n) => n.floor === fallbackFloor);
-      }
-      if (candidates.length === 0) {
-        candidates = roomNodes.filter((n) => Math.abs(n.floor - targetFloor) <= 1);
-      }
+
       const pool = candidates.length > 0 ? candidates : roomNodes;
       const chosen = pool[Math.floor(Math.random() * pool.length)];
 
@@ -29128,20 +29178,31 @@ window.game = this;
       if (!this.smittyEnabled || this.smittyFrenzyActivated) return;
       this.smittyFrenzyActivated = true;
       this.smittyFrenzySenseTimer = 0;
-      this.smittyFrenzyLungeCooldown = 2.5;
+      this.smittyFrenzyLungeCooldown = 6.0;
       this.smittyFrenzyLungeTimer = 0;
       this.smittyFrenzyNoLosTimer = 0;
+
+      const sameFloorDist = (this.smittyFloor === this.playerFloor)
+        ? Math.hypot(this.smittyPos.x - this.playerPos.x, this.smittyPos.z - this.playerPos.z)
+        : Infinity;
+      const hasLosOnSameFloor = (
+        this.smittyFloor === this.playerFloor &&
+        this.gridLOS &&
+        this.gridLOS(this.playerFloor, this.playerPos, this.smittyPos)
+      );
 
       if (
         this.smittyState === 'DEAD' ||
         this.smittyState === 'RESPAWNING' ||
+        sameFloorDist < 30 ||
+        hasLosOnSameFloor ||
         Math.abs(this.smittyFloor - this.playerFloor) >= 2
       ) {
-        this.relocateSmittyForFrenzyAmbush(true);
+        this.relocateSmittyForFrenzyAmbush(false, 30);
       }
 
       this.smittyHp = CONFIG.SMITTY.FRENZY.MAX_HP;
-      this.smittyStunTimer = 0;
+      this.smittyStunTimer = 1.5;
       this.smittyHasBeenShot = true;
 
       if (this.playerFloor === CONFIG.ATTIC_FLOOR) {

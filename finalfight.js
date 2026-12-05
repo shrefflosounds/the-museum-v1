@@ -50,6 +50,8 @@
       this.attack = null;          // { target, kind, t, struck }
       this.statueCooldowns = new Map();
       this.curatorStrikeCooldown = 0;
+      this.pounceCooldown = 0;
+      this.pendingPounceAttack = false;
       this.jump = null;            // ballistic jump state
       this.roamGoal = null;
       this.roamPause = 0;
@@ -494,8 +496,8 @@
       const dSelf = this._dist2D(this.pos, g.smittyPos);
       const dPlayer = this._dist2D(g.playerPos, g.smittyPos);
       if (g.isCuratorFrenzyActive && g.isCuratorFrenzyActive()) {
-        if (g.smittyFloor === this.floor && (dPlayer < 14 || dSelf < 11)) return g.smittyPos;
-        if (g.smittyFloor === g.playerFloor && dPlayer < 13) return g.smittyPos;
+        if (g.smittyFloor === this.floor && (dPlayer < 26 || dSelf < 24)) return g.smittyPos;
+        if (g.smittyFloor === g.playerFloor && dPlayer < 22) return g.smittyPos;
         return null;
       }
       if (g.smittyFloor === this.floor && (dSelf < 28 || dPlayer < 24)) return g.smittyPos;
@@ -559,20 +561,25 @@
       const hit = new THREE.Vector3(g.smittyPos.x, g.smittyPos.y + 1.4, g.smittyPos.z);
       g.smittyHasBeenShot = true;
       if (g.isCuratorFrenzyActive && g.isCuratorFrenzyActive()) {
-        g.damageSmitty(60, hit, dir);
+        g.damageSmitty(85, hit, dir);
+        if (g.audio && g.audio.playPunchSound) {
+          g.audio.playPunchSound(true);
+        }
         if (g.smittyState !== 'DEAD') {
-          for (let i = 0; i < 8; i++) {
-            g.smittyPos.x += dir.x * 0.4;
-            g.smittyPos.z += dir.z * 0.4;
+          for (let i = 0; i < 12; i++) {
+            g.smittyPos.x += dir.x * 0.45;
+            g.smittyPos.z += dir.z * 0.45;
             g.resolveCollisions(g.smittyPos, 0.40, g.smittyFloor, g.smittyPos.y, 2.35);
           }
           if (g.smittyMesh) {
             g.smittyMesh.position.set(g.smittyPos.x, g.smittyPos.y + 0.05, g.smittyPos.z);
           }
-          g.smittyStunTimer = 1.4;
+          g.smittyStunTimer = 2.1;
+          g.smittyFrenzyLungeTimer = 0;
+          g.smittyFrenzyLungeCooldown = Math.max(g.smittyFrenzyLungeCooldown || 0, 3.5);
           g.smittyPath = [];
         }
-        this.curatorStrikeCooldown = 5.5;
+        this.curatorStrikeCooldown = 2.2;
       } else {
         g.damageSmitty((g.smittyHp || CONFIG_SMITTY_HP()) + 999, hit, dir);
       }
@@ -682,6 +689,12 @@
       if (this.jump) {
         this._updateJump(delta);
         this._play(this.mode === 'HOP_OFF' ? 'Run' : 'Idle', 1.4);
+        if (!this.jump && this.pendingPounceAttack) {
+          this.pendingPounceAttack = false;
+          if (g.smittyState !== 'DEAD' && g.smittyState !== 'RESPAWNING' && g.smittyFloor === this.floor && this._dist2D(this.pos, g.smittyPos) < 3.6) {
+            this.attack = { kind: 'curator', t: 0.10, struck: false };
+          }
+        }
         this._commit();
         return;
       }
@@ -693,32 +706,41 @@
       this.leadCooldown -= delta;
       this.quirkCooldown -= delta;
       if (this.curatorStrikeCooldown > 0) this.curatorStrikeCooldown -= delta;
+      if (this.pounceCooldown > 0) this.pounceCooldown -= delta;
 
       // ---------------- attack resolution (wind-up -> strike -> recover)
       if (this.attack) {
         const a = this.attack;
         a.t += delta;
         const tgt = a.kind === 'curator' ? g.smittyPos : a.target;
-        this._faceTowards(tgt.x, tgt.z, delta, 14);
-        const k = a.t / 0.65;
+        this._faceTowards(tgt.x, tgt.z, delta, 16);
+        const isFrenzyCurator = (a.kind === 'curator' && g.isCuratorFrenzyActive && g.isCuratorFrenzyActive());
+        const attackDur = isFrenzyCurator ? 0.46 : 0.65;
+        const strikeTime = isFrenzyCurator ? 0.18 : 0.30;
+        const k = a.t / attackDur;
         this.model.rotation.x = k < 0.45 ? -0.18 * (k / 0.45) : 0.38 * Math.max(0, 1 - (k - 0.45) / 0.55);
-        if (!a.struck && a.t > 0.30) {
+        if (!a.struck && a.t > strikeTime) {
           a.struck = true;
           if (a.kind === 'curator') this._strikeCurator(); else this._strikeStatue(a.target);
           const fx = Math.sin(this.yaw) * 0.55, fz = Math.cos(this.yaw) * 0.55;
           this.pos.x += fx; this.pos.z += fz;
           g.resolveCollisions(this.pos, RADIUS, this.floor, this.pos.y + 0.05, 2.35);
         }
-        this._play('Run', 2.1);
-        if (a.t > 0.65) {
+        this._play('Run', isFrenzyCurator ? 2.5 : 2.1);
+        if (a.t > attackDur) {
           this.attack = null;
           this.model.rotation.x = 0;
-          // Victory hop after knocking out a threat!
-          if (Math.random() < 0.6) {
-            this._startJump(this.pos.x, this.pos.z, this.pos.y, 0.65, 0.45);
+          if (isFrenzyCurator && g.smittyState !== 'DEAD') {
+            this.mode = 'LEAD';
+            this.modeTimer = rand(2, 4);
+          } else {
+            // Victory hop after knocking out a threat!
+            if (Math.random() < 0.6) {
+              this._startJump(this.pos.x, this.pos.z, this.pos.y, 0.65, 0.45);
+            }
+            this.mode = 'ROAM';
+            this.modeTimer = rand(3, 6);
           }
-          this.mode = 'ROAM';
-          this.modeTimer = rand(3, 6);
         }
         this._commit();
         return;
@@ -735,11 +757,30 @@
       const curator = this._cachedCurator;
       if (curator) {
         this.mode = 'HUNT';
+        const isFrenzy = !!(g.isCuratorFrenzyActive && g.isCuratorFrenzyActive());
         const d = this._dist2D(this.pos, curator);
-        if (d < 2.4 && g.smittyFloor === this.floor) {
+        const reachDist = isFrenzy ? 2.85 : 2.4;
+        if (d < reachDist && g.smittyFloor === this.floor) {
           this.attack = { kind: 'curator', t: 0, struck: false };
+        } else if (
+          isFrenzy &&
+          g.smittyFloor === this.floor &&
+          d >= 4.5 &&
+          d <= 9.5 &&
+          this.pounceCooldown <= 0 &&
+          g.gridLOS &&
+          g.gridLOS(this.floor, this.pos, curator)
+        ) {
+          const dirX = (curator.x - this.pos.x) / d;
+          const dirZ = (curator.z - this.pos.z) / d;
+          const pounceDist = Math.max(2.0, d - 1.3);
+          const land = this._freeNear(this.floor, this.pos.x + dirX * pounceDist, this.pos.z + dirZ * pounceDist);
+          this.pounceCooldown = 4.0;
+          this.pendingPounceAttack = true;
+          this._startJump(land.x, land.z, curator.y, 1.15, 0.36);
         } else {
-          const sp = this._moveTo(curator, g.smittyFloor, RUN_SPEED * 1.08, delta);
+          const chaseSpd = isFrenzy ? RUN_SPEED * 1.32 : RUN_SPEED * 1.08;
+          const sp = this._moveTo(curator, g.smittyFloor, chaseSpd, delta);
           this._animForSpeed(sp);
         }
         this._separateFromPlayer();
@@ -795,8 +836,39 @@
         this.modeTimer = rand(6, 10);
       }
 
+      const frenzyThreatNear = !!(
+        g.isCuratorFrenzyActive &&
+        g.isCuratorFrenzyActive() &&
+        g.smittyEnabled &&
+        g.smittyState !== 'DEAD' &&
+        g.smittyState !== 'RESPAWNING' &&
+        g.smittyFloor === g.playerFloor &&
+        this._dist2D(g.playerPos, g.smittyPos) < 28
+      );
+
+      if (frenzyThreatNear) {
+        if (this.mode === 'ROAM' || this.mode === 'SCOUT' || this.mode === 'TO_PLATFORM') {
+          this.mode = 'LEAD';
+          this.modeTimer = rand(3, 5);
+        }
+        // Bodyguard intercept: while strike cooldown recovers, step between the player and enraged Smitty
+        if (this.curatorStrikeCooldown > 0 && this._dist2D(g.playerPos, g.smittyPos) < 18 && !inStair) {
+          const gx = g.playerPos.x + (g.smittyPos.x - g.playerPos.x) * 0.45;
+          const gz = g.playerPos.z + (g.smittyPos.z - g.playerPos.z) * 0.45;
+          const guardPt = this._freeNear(g.playerFloor, gx, gz);
+          const dGuard = this._dist2D(this.pos, guardPt);
+          if (dGuard > 0.9 || this.floor !== g.playerFloor) {
+            this._animForSpeed(this._moveTo(guardPt, g.playerFloor, RUN_SPEED * 1.18, delta));
+          } else {
+            this._faceTowards(g.smittyPos.x, g.smittyPos.z, delta, 10);
+            this._play('Idle', 1.2);
+          }
+          return;
+        }
+      }
+
       // Spontaneous mid-stride hop or 360 spin while roaming in open galleries
-      if (!inStair && this.quirkCooldown <= 0 && (this.mode === 'ROAM' || this.mode === 'LEAD' || this.mode === 'SCOUT')) {
+      if (!frenzyThreatNear && !inStair && this.quirkCooldown <= 0 && (this.mode === 'ROAM' || this.mode === 'LEAD' || this.mode === 'SCOUT')) {
         this.quirkCooldown = rand(7, 15);
         if (Math.random() < 0.55) {
           const fx = Math.sin(this.yaw) * 1.4, fz = Math.cos(this.yaw) * 1.4;
@@ -809,7 +881,7 @@
       }
 
       // Spontaneous transitions between Roam, Scout Ahead, Platform Hop, Lead, and Brief Check-In
-      if (!inStair && (this.mode === 'ROAM' || this.mode === 'LEAD' || this.mode === 'CHECK_IN')) {
+      if (!frenzyThreatNear && !inStair && (this.mode === 'ROAM' || this.mode === 'LEAD' || this.mode === 'CHECK_IN')) {
         if (this.hopCooldown <= 0) {
           const plat = this._findPlatform();
           this.hopCooldown = plat ? rand(9, 17) : rand(3, 6);
