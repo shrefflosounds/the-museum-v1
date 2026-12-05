@@ -54,6 +54,41 @@
       border-color: rgba(255, 255, 255, 0.65);
       filter: brightness(1.15);
     }
+    .devmode-box {
+      max-width: 640px;
+      width: calc(100vw - 32px);
+      max-height: 86vh;
+      overflow-y: auto;
+      text-align: left;
+    }
+    .devmode-status {
+      margin: 0 0 12px 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+      color: #94a3b8;
+      letter-spacing: 0.04em;
+    }
+    .devmode-section {
+      margin-top: 14px;
+    }
+    .devmode-section-title {
+      font-size: 0.78rem;
+      letter-spacing: 0.12em;
+      color: #94a3b8;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+    }
+    .devmode-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 8px;
+    }
+    .devmode-btn {
+      padding: 9px 12px;
+      font-size: 0.82rem;
+      margin: 0;
+      width: 100%;
+    }
   </style>
 </head>
 <body>
@@ -400,6 +435,51 @@
     </div>
   </div>
 
+  <!-- Hidden DevMode Options Modal (Spectator Mode + Period Key) -->
+  <div id="devmode-modal" class="modal-overlay hidden">
+    <div class="modal-box devmode-box">
+      <button id="devmode-close-btn" class="close-btn" title="Close [. or ESC]">&times;</button>
+      <h2 class="horror-title" style="margin-bottom: 6px;">DEVMODE</h2>
+      <p id="devmode-status" class="devmode-status"></p>
+
+      <div class="devmode-section">
+        <div class="devmode-section-title">RELICS &amp; PROGRESSION</div>
+        <div class="devmode-grid">
+          <button id="dev-collect-all-btn" class="museum-btn devmode-btn" type="button">COLLECT ALL (CUTSCENE)</button>
+          <button id="dev-collect-skip-btn" class="museum-btn devmode-btn" type="button">COLLECT ALL (INSTANT)</button>
+          <button id="dev-reset-relics-btn" class="museum-btn devmode-btn" type="button">RESET RELICS</button>
+          <button id="dev-victory-btn" class="museum-btn devmode-btn" type="button">TRIGGER VICTORY</button>
+        </div>
+      </div>
+
+      <div class="devmode-section">
+        <div class="devmode-section-title">TELEPORT</div>
+        <div class="devmode-grid">
+          <button id="dev-tp-floor-0" class="museum-btn devmode-btn" type="button">1ST FLOOR</button>
+          <button id="dev-tp-floor-1" class="museum-btn devmode-btn" type="button">2ND FLOOR</button>
+          <button id="dev-tp-floor-2" class="museum-btn devmode-btn" type="button">3RD FLOOR</button>
+          <button id="dev-tp-floor-3" class="museum-btn devmode-btn" type="button">4TH FLOOR</button>
+          <button id="dev-tp-giftshop" class="museum-btn devmode-btn" type="button">GIFT SHOP</button>
+          <button id="dev-tp-saferoom" class="museum-btn devmode-btn" type="button">TELEPORT TO SAFEROOM</button>
+          <button id="dev-tp-frontdoor" class="museum-btn devmode-btn" type="button">FRONT EXIT DOOR</button>
+        </div>
+      </div>
+
+      <div class="devmode-section">
+        <div class="devmode-section-title">ENTITIES &amp; PLAYER</div>
+        <div class="devmode-grid">
+          <button id="dev-spawn-being-btn" class="museum-btn devmode-btn" type="button">SPAWN / CALL THE BEING</button>
+          <button id="dev-toggle-frenzy-btn" class="museum-btn devmode-btn" type="button">TOGGLE CURATOR FRENZY</button>
+          <button id="dev-kill-smitty-btn" class="museum-btn devmode-btn" type="button">KILL / RESPAWN SMITTY</button>
+          <button id="dev-refill-stats-btn" class="museum-btn devmode-btn" type="button">FULL HEALTH &amp; AMMO</button>
+          <button id="dev-toggle-giftvisited-btn" class="museum-btn devmode-btn" type="button">TOGGLE GIFT SHOP VISITED</button>
+        </div>
+      </div>
+
+      <button id="devmode-done-btn" class="museum-btn" type="button" style="margin-top: 16px;">DONE</button>
+    </div>
+  </div>
+
   <!-- Artwork Inspection Lightbox Modal -->
   <div id="art-modal" class="modal-overlay hidden">
     <div class="art-lightbox">
@@ -524,15 +604,15 @@
   <script src="libs/mqtt.min.js"></script>
   <script src="multiplayer.js?v=2.5.1"></script>
   <script src="character_select.js?v=2.2.2"></script>
-  <script src="finalfight.js?v=1.3.5"></script>
+  <script src="finalfight.js?v=1.3.6"></script>
     <!-- Museum Game Engine -->
   <script src="text_loader.js?v=615_1795052000"></script>
   <script type="module">
     import * as CANNON from './libs/cannon-es.js';
     window.CANNON = CANNON;
-    window._ASSET_VERSION = '2.9.1796338903';
+    window._ASSET_VERSION = '2.9.1796338905';
     const gameScript = document.createElement('script');
-    gameScript.src = 'game.js?v=2.9.1796338903';
+    gameScript.src = 'game.js?v=2.9.1796338905';
     document.body.appendChild(gameScript);
   </script>
 </body>

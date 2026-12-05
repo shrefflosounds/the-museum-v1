@@ -161,12 +161,15 @@
       let spot = null;
       for (const [ox, oz] of candidates) {
         const p = { x: g.playerPos.x + ox, z: g.playerPos.z + oz };
-        if (!g.gridBlocked(fl, p.x, p.z) && g.gridLOS(fl, g.playerPos, p)) { spot = p; break; }
+        if (!this._isBathroom(p, fl) && !g.gridBlocked(fl, p.x, p.z) && g.gridLOS(fl, g.playerPos, p)) { spot = p; break; }
       }
       if (!spot) {
         const f = g.gridNearestFree(fl, g.playerPos.x + fx * 2, g.playerPos.z + fz * 2, 10);
         spot = f ? { x: g.navGrid.minX + f.i * g.navGrid.CELL, z: g.navGrid.minZ + f.j * g.navGrid.CELL }
                  : { x: g.playerPos.x + rx * 1.5, z: g.playerPos.z + rz * 1.5 };
+      }
+      if (this._isBathroom(spot, fl)) {
+        spot = this._outsideBathroomPoint(spot, fl);
       }
       this.floor = fl;
       this.stairState = { active: null, baseFloor: fl };
@@ -249,6 +252,36 @@
     // ------------------------------------------------------------------ helpers
     _dist2D(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
+    _isBathroom(pos, floor) {
+      if (!pos) return false;
+      const fl = (floor !== undefined) ? floor : this.floor;
+      if (fl !== 0 && fl !== 1) return false;
+      if (this.g.isInBathroom && this.g.isInBathroom(pos, fl)) return true;
+      return (pos.x >= -4.2 && pos.x <= 4.4 && pos.z >= -14.4 && pos.z <= -5.6);
+    }
+
+    _outsideBathroomPoint(pos, fl) {
+      if (!this._isBathroom(pos, fl)) return pos;
+      const candidates = [
+        { x: -5.2, z: -10.0 },
+        { x: 5.2, z: -10.0 },
+        { x: pos.x, z: -4.8 }
+      ];
+      let best = candidates[0];
+      let bestDist = Infinity;
+      for (const c of candidates) {
+        const f = this._freeNear(fl, c.x, c.z);
+        if (!this._isBathroom(f, fl)) {
+          const d = Math.hypot(f.x - pos.x, f.z - pos.z);
+          if (d < bestDist) {
+            bestDist = d;
+            best = f;
+          }
+        }
+      }
+      return best;
+    }
+
     _refreshRoute() {
       const g = this.g;
       try {
@@ -281,36 +314,40 @@
       return { x: prev.x, z: prev.z, floor: prev.floor };
     }
 
-    // Pick a spontaneous roam destination: either a nearby room/hallway nav node on this floor,
-    // or a node ahead along the route toward the exit (including down the stairs!)
+    // Pick a nearby roam destination on the player's current floor, keeping The Being visible
     _pickRoamGoal() {
       const g = this.g;
       if (!g.navNodes || !g.navNodes.length) return null;
+      const fl = g.playerFloor;
       const roll = Math.random();
 
-      // 45% chance: pick a waypoint 10–30m ahead along the route to the front door (even across stairs)
-      if (roll < 0.45 && this.route && this.route.length > 1) {
-        const ahead = this._routePointAhead(rand(10, 28));
-        if (ahead) {
-          const free = this._freeNear(ahead.floor, ahead.x + rand(-2.5, 2.5), ahead.z + rand(-2.5, 2.5));
-          return { x: free.x, z: free.z, floor: ahead.floor, run: Math.random() < 0.65 };
+      // 50% chance: pick a waypoint 4.5–9.5m ahead along the route on the same floor and in LOS
+      if (roll < 0.50 && this.route && this.route.length > 1) {
+        const ahead = this._routePointAhead(rand(4.5, 9.5));
+        if (ahead && ahead.floor === fl) {
+          const free = this._freeNear(fl, ahead.x + rand(-1.5, 1.5), ahead.z + rand(-1.5, 1.5));
+          if (!this._isBathroom(free, fl) && (!g.gridLOS || g.gridLOS(fl, g.playerPos, free))) {
+            return { x: free.x, z: free.z, floor: fl, run: Math.random() < 0.45 };
+          }
         }
       }
 
-      // 55% chance: pick an interesting nav node on our floor or the player's floor (galleries, wings, offices, halls)
-      const targetFloor = (Math.random() < 0.75) ? g.playerFloor : this.floor;
+      // 50% chance: pick a nearby visible nav node on the player's floor (never bathrooms)
       const candidates = g.navNodes.filter((n) => {
-        if (n.floor !== targetFloor) return false;
+        if (n.floor !== fl) return false;
         if (n.tag && (n.tag.includes('Mid') || n.tag.includes('Base'))) return false;
+        if (this._isBathroom(n, fl)) return false;
         const dSelf = Math.hypot(n.x - this.pos.x, n.z - this.pos.z);
         const dPlayer = Math.hypot(n.x - g.playerPos.x, n.z - g.playerPos.z);
-        return dSelf > 5.0 && dSelf < 34.0 && dPlayer < 32.0;
+        if (dSelf <= 2.5 || dSelf >= 11.0 || dPlayer >= 11.0) return false;
+        return !g.gridLOS || g.gridLOS(fl, g.playerPos, n);
       });
       if (candidates.length > 0) {
-        // Weight slightly toward nodes closer to the exit or unexplored directions
         const pick = candidates[Math.floor(Math.random() * candidates.length)];
-        const free = this._freeNear(pick.floor, pick.x, pick.z);
-        return { x: free.x, z: free.z, floor: pick.floor, run: Math.random() < 0.55 };
+        const free = this._freeNear(fl, pick.x, pick.z);
+        if (!this._isBathroom(free, fl)) {
+          return { x: free.x, z: free.z, floor: fl, run: Math.random() < 0.4 };
+        }
       }
       return null;
     }
@@ -326,6 +363,9 @@
     // ------------------------------------------------------------------ movement
     _moveTo(goal, goalFloor, speed, delta) {
       const g = this.g;
+      if (this._isBathroom(goal, goalFloor)) {
+        goal = this._outsideBathroomPoint(goal, goalFloor);
+      }
       let tx = goal.x, tz = goal.z;
       const inStairSelf = g.isInStairwell(this.pos) || !!this.stairState.active;
       const inStairGoal = g.isInStairwell(goal);
@@ -390,6 +430,17 @@
           this.pos.z += vz * step / 2;
           // Use 2.35 collision height so standard 2.4m doorways never block a tall character
           g.resolveCollisions(this.pos, RADIUS, this.floor, this.pos.y + 0.05, 2.35);
+          if (this._isBathroom(this.pos, this.floor)) {
+            if (!this._isBathroom({ x: ox, z: oz }, this.floor)) {
+              this.pos.x = ox;
+              this.pos.z = oz;
+            } else {
+              const out = this._outsideBathroomPoint(this.pos, this.floor);
+              this.pos.x = out.x;
+              this.pos.z = out.z;
+            }
+            break;
+          }
         }
         moved = Math.hypot(this.pos.x - ox, this.pos.z - oz);
         if (step > 0.01 && moved < step * 0.15) {
@@ -414,6 +465,7 @@
 
     // ------------------------------------------------------------------ jumping
     _startJump(toX, toZ, toY, height, dur, spin = 0) {
+      if (this._isBathroom({ x: toX, z: toZ }, this.floor)) return;
       this.jump = {
         fx: this.pos.x, fz: this.pos.z, fy: this.pos.y,
         tx: toX, tz: toZ, ty: toY, h: height, dur, t: 0,
@@ -457,9 +509,10 @@
         const w = c.maxX - c.minX, dpt = c.maxZ - c.minZ;
         if (w < 0.6 || dpt < 0.6 || w > 6 || dpt > 6) continue;
         const cx = (c.minX + c.maxX) / 2, cz = (c.minZ + c.maxZ) / 2;
+        if (this._isBathroom({ x: cx, z: cz }, this.floor)) continue;
         const dSelf = Math.hypot(cx - this.pos.x, cz - this.pos.z);
         const dPlayer = Math.hypot(cx - g.playerPos.x, cz - g.playerPos.z);
-        if (dSelf > 14 || dPlayer > 24 || dSelf < 1.0) continue;
+        if (dSelf > 8 || dPlayer > 11 || dSelf < 1.0) continue;
         // Skip covered vitrines / tall stacks
         let covered = false;
         for (const o of floorColliders) {
@@ -483,6 +536,7 @@
       const off = sides[1 + Math.floor(Math.random() * (sides.length - 1))];
       const ox = off.x + (off.x - best.cx) * 0.45, oz = off.z + (off.z - best.cz) * 0.45;
       const land = g.gridBlocked(this.floor, ox, oz) ? off : { x: ox, z: oz };
+      if (this._isBathroom(approach, this.floor) || this._isBathroom(land, this.floor)) return null;
       return { ...best, approach, land };
     }
 
@@ -671,8 +725,8 @@
         else if (playerFloorChanged || (playerOnStair && !selfOnStair && dP > 8.0)) {
           this._teleportBehindPlayer();
         }
-        // Condition 3: Player got too far away on the same floor (> 22 meters)
-        else if (dP > 22.0) {
+        // Condition 3: Player got too far away on the same floor (> 18 meters)
+        else if (dP > 18.0) {
           this._teleportBehindPlayer();
         }
       }
@@ -830,10 +884,11 @@
         return;
       }
 
-      // If the player got far away (>26m) or changed floors while we're in a room, head back toward them / their route
-      if ((dP > 26 || (!sameFloor && !inStair && dP > 16)) && this.mode !== 'ON_PLATFORM' && this.mode !== 'REJOIN') {
+      // Keep The Being close and visible: rejoin immediately if out of sight or > 13m away
+      const outOfSight = sameFloor && dP > 10 && g.gridLOS && !g.gridLOS(g.playerFloor, g.playerPos, this.pos);
+      if ((dP > 13 || (!sameFloor && !inStair) || outOfSight) && this.mode !== 'ON_PLATFORM' && this.mode !== 'REJOIN') {
         this.mode = 'REJOIN';
-        this.modeTimer = rand(6, 10);
+        this.modeTimer = rand(4, 7);
       }
 
       const frenzyThreatNear = !!(
@@ -873,39 +928,39 @@
         if (Math.random() < 0.55) {
           const fx = Math.sin(this.yaw) * 1.4, fz = Math.cos(this.yaw) * 1.4;
           const tx = this.pos.x + fx, tz = this.pos.z + fz;
-          if (!g.gridBlocked(this.floor, tx, tz)) {
+          if (!this._isBathroom({ x: tx, z: tz }, this.floor) && !g.gridBlocked(this.floor, tx, tz)) {
             this._startJump(tx, tz, this.pos.y, rand(0.6, 0.95), 0.48, Math.random() < 0.35 ? Math.PI * 2 : 0);
             return;
           }
         }
       }
 
-      // Spontaneous transitions between Roam, Scout Ahead, Platform Hop, Lead, and Brief Check-In
+      // Spontaneous transitions between Lead, Brief Check-In, nearby Platform Hop, and short Roam
       if (!frenzyThreatNear && !inStair && (this.mode === 'ROAM' || this.mode === 'LEAD' || this.mode === 'CHECK_IN')) {
         if (this.hopCooldown <= 0) {
           const plat = this._findPlatform();
-          this.hopCooldown = plat ? rand(9, 17) : rand(3, 6);
+          this.hopCooldown = plat ? rand(12, 20) : rand(5, 9);
           if (plat) {
             this.mode = 'TO_PLATFORM';
             this.platform = plat;
-            this.modeTimer = 8;
+            this.modeTimer = 6;
           }
         } else if (this.scoutCooldown <= 0 && this.route && this.route.length > 1) {
-          const p = this._routePointAhead(rand(15, 28));
-          if (p) {
+          const p = this._routePointAhead(rand(7, 11));
+          this.scoutCooldown = rand(26, 40);
+          if (p && p.floor === g.playerFloor && !this._isBathroom(p, p.floor)) {
             this.mode = 'SCOUT';
             this.scoutTarget = { ...this._freeNear(p.floor, p.x, p.z), floor: p.floor };
-            this.modeTimer = 11;
+            this.modeTimer = 5;
             this.scoutLook = 0;
-            this.scoutCooldown = rand(14, 24);
           }
         } else if (this.roamCooldown <= 0 && this.mode !== 'ROAM') {
           this.roamGoal = this._pickRoamGoal();
+          this.roamCooldown = rand(16, 26);
           if (this.roamGoal) {
             this.mode = 'ROAM';
-            this.modeTimer = rand(8, 15);
+            this.modeTimer = rand(4, 7);
             this.roamPause = 0;
-            this.roamCooldown = rand(8, 15);
           }
         }
       }
@@ -913,9 +968,10 @@
       switch (this.mode) {
         case 'INTERCEPT_FLOOR': {
           // Rapidly follow the player across floors via nearest stairs or direct path
-          const sp = this._moveTo(g.playerPos, g.playerFloor, RUN_SPEED * 1.15, delta);
+          const goal = this._outsideBathroomPoint(g.playerPos, g.playerFloor);
+          const sp = this._moveTo(goal, g.playerFloor, RUN_SPEED * 1.15, delta);
           this._animForSpeed(sp);
-          if (this.floor === g.playerFloor && dP < 8.0) {
+          if (this.floor === g.playerFloor && dP < 7.0) {
             this.mode = 'LEAD';
             this.modeTimer = rand(4, 7);
           }
@@ -924,22 +980,20 @@
 
         case 'SCOUT': {
           if (!this.scoutTarget || this.modeTimer <= 0) {
-            this.mode = 'ROAM';
-            this.roamGoal = this._pickRoamGoal();
-            this.modeTimer = rand(6, 12);
+            this.mode = 'LEAD';
+            this.modeTimer = rand(5, 9);
             break;
           }
           const d = this._dist2D(this.pos, this.scoutTarget);
           if ((d > 1.0 || this.floor !== this.scoutTarget.floor) && this.scoutLook === 0) {
-            this._animForSpeed(this._moveTo(this.scoutTarget, this.scoutTarget.floor, RUN_SPEED, delta));
+            this._animForSpeed(this._moveTo(this.scoutTarget, this.scoutTarget.floor, RUN_SPEED * 0.9, delta));
           } else {
             this.scoutLook += delta;
             this.yaw += Math.sin(this.scoutLook * 3.0) * delta * 2.5;
             this._play('Idle', 1.6);
-            if (this.scoutLook > 2.2) {
-              this.mode = 'ROAM';
-              this.roamGoal = this._pickRoamGoal();
-              this.modeTimer = rand(6, 11);
+            if (this.scoutLook > 1.8) {
+              this.mode = 'LEAD';
+              this.modeTimer = rand(5, 9);
             }
           }
           return;
@@ -948,7 +1002,8 @@
         case 'TO_PLATFORM': {
           const p = this.platform;
           if (!p || this.modeTimer <= 0 || this.floor !== p.c.floor) {
-            this.mode = 'ROAM';
+            this.mode = 'LEAD';
+            this.modeTimer = rand(4, 8);
             break;
           }
           const d = this._dist2D(this.pos, p.approach);
@@ -956,7 +1011,7 @@
             this._animForSpeed(this._moveTo(p.approach, this.floor, RUN_SPEED * 0.85, delta));
           } else {
             this.mode = 'ON_PLATFORM';
-            this.modeTimer = rand(1.4, 3.0);
+            this.modeTimer = rand(1.4, 2.8);
             this._startJump(p.cx, p.cz, p.top, 0.85 + (p.top - this.pos.y) * 0.4, 0.52);
           }
           return;
@@ -967,7 +1022,7 @@
           this._faceTowards(g.playerPos.x, g.playerPos.z, delta, 3);
           this.yaw += Math.sin(performance.now() * 0.0045) * delta * 1.1;
           this._play('Idle', 1.35);
-          if (this.modeTimer <= 0 || dP > 18) {
+          if (this.modeTimer <= 0 || dP > 10) {
             this.mode = 'HOP_OFF';
             this._startJump(p.land.x, p.land.z, this.floor * CONFIG_FH(), 1.0, 0.58);
             this.platform = null;
@@ -976,48 +1031,41 @@
         }
 
         case 'HOP_OFF': {
-          this.mode = Math.random() < 0.65 ? 'ROAM' : 'LEAD';
-          this.roamGoal = this._pickRoamGoal();
-          this.modeTimer = rand(6, 11);
+          this.mode = 'LEAD';
+          this.modeTimer = rand(5, 9);
           break;
         }
 
         case 'REJOIN': {
-          // Run back until within ~9m of the player or ahead of them on the route, then resume roaming/leading
-          const ahead = this._routePointAhead(6) || g.playerPos;
-          const goalFloor = ahead.floor !== undefined ? ahead.floor : g.playerFloor;
-          const sp = this._moveTo(ahead, goalFloor, RUN_SPEED, delta);
+          // Run straight back to the player (stopping outside if player is in a bathroom)
+          const rejoinGoal = this._outsideBathroomPoint(g.playerPos, g.playerFloor);
+          const sp = this._moveTo(rejoinGoal, g.playerFloor, RUN_SPEED * 1.1, delta);
           this._animForSpeed(sp);
-          if ((this.floor === g.playerFloor && dP < 9.5) || this.modeTimer <= 0) {
-            this.mode = Math.random() < 0.5 ? 'LEAD' : 'ROAM';
-            this.roamGoal = this._pickRoamGoal();
-            this.modeTimer = rand(6, 12);
+          if ((this.floor === g.playerFloor && dP < 5.5) || this.modeTimer <= 0) {
+            this.mode = 'LEAD';
+            this.modeTimer = rand(5, 9);
           }
           return;
         }
 
         case 'ROAM': {
           if (!this.roamGoal || this.modeTimer <= 0) {
-            this.roamGoal = this._pickRoamGoal();
+            this.mode = 'LEAD';
+            this.modeTimer = rand(5, 9);
             this.roamPause = 0;
-            this.modeTimer = rand(7, 14);
-            if (!this.roamGoal) { this.mode = 'LEAD'; this.modeTimer = rand(5, 9); break; }
+            break;
           }
           const d = this._dist2D(this.pos, this.roamGoal);
           if (d > 1.1 || this.floor !== this.roamGoal.floor) {
-            const spd = this.roamGoal.run ? RUN_SPEED * 0.92 : WALK_SPEED * 1.25;
+            const spd = this.roamGoal.run ? RUN_SPEED * 0.85 : WALK_SPEED * 1.15;
             this._animForSpeed(this._moveTo(this.roamGoal, this.roamGoal.floor, spd, delta));
           } else {
-            // Reached roam spot: look around curiously for a moment, then pick a new adventure
+            // Reached nearby roam spot: look around briefly, then return to LEAD or CHECK_IN
             this.roamPause = (this.roamPause || 0) + delta;
             this.yaw += Math.sin(this.roamPause * 2.4) * delta * 1.8;
             this._play('Idle', 1.3);
-            if (this.roamPause > rand(1.0, 2.2)) {
-              const nextRoll = Math.random();
-              if (nextRoll < 0.50) {
-                this.roamGoal = this._pickRoamGoal();
-                this.roamPause = 0;
-              } else if (nextRoll < 0.82) {
+            if (this.roamPause > rand(0.9, 1.8)) {
+              if (Math.random() < 0.70) {
                 this.mode = 'LEAD';
                 this.modeTimer = rand(5, 10);
               } else {
@@ -1030,46 +1078,47 @@
         }
       }
 
-      // ---------------- LEAD (out in front toward the exit) or brief CHECK_IN near player
+      // ---------------- LEAD (close out in front toward the exit) or brief CHECK_IN near player
       let target, floor;
       if (this.mode === 'LEAD') {
         if (this.modeTimer <= 0) {
-          this.mode = 'ROAM';
-          this.roamGoal = this._pickRoamGoal();
-          this.modeTimer = rand(7, 13);
+          if (Math.random() < 0.30) {
+            this.roamGoal = this._pickRoamGoal();
+            if (this.roamGoal) {
+              this.mode = 'ROAM';
+              this.modeTimer = rand(4, 7);
+              this.roamPause = 0;
+            } else {
+              this.modeTimer = rand(5, 9);
+            }
+          } else {
+            this.mode = 'CHECK_IN';
+            this.modeTimer = rand(3, 5);
+          }
         }
-        const leadDist = playerMoving ? 8.5 : 6.0;
+        const leadDist = playerMoving ? 5.5 : 4.0;
         const p = this._routePointAhead(leadDist) || g.playerPos;
         floor = p.floor !== undefined ? p.floor : g.playerFloor;
-        target = this._freeNear(floor, p.x, p.z);
+        target = this._outsideBathroomPoint(this._freeNear(floor, p.x, p.z), floor);
       } else {
-        // Brief check-in: swing by ~4m from the player, then take off roaming again
+        // Brief check-in: stay ~3.2m beside the player, then return to LEAD
         if (this.modeTimer <= 0) {
-          this.mode = Math.random() < 0.65 ? 'ROAM' : 'LEAD';
-          this.roamGoal = this._pickRoamGoal();
-          this.modeTimer = rand(6, 12);
+          this.mode = 'LEAD';
+          this.modeTimer = rand(5, 9);
         }
         const yaw = g.playerYaw || 0;
         const side = (this._side = this._side || (Math.random() < 0.5 ? 1 : -1));
         const ox = Math.cos(yaw) * 3.2 * side - Math.sin(yaw) * 2.0;
         const oz = -Math.sin(yaw) * 3.2 * side - Math.cos(yaw) * 2.0;
-        target = this._freeNear(g.playerFloor, g.playerPos.x + ox, g.playerPos.z + oz);
         floor = g.playerFloor;
+        target = this._outsideBathroomPoint(this._freeNear(floor, g.playerPos.x + ox, g.playerPos.z + oz), floor);
       }
 
       const dT = this._dist2D(this.pos, target);
       if (floor === this.floor && dT < 1.1) {
-        // Instead of standing tethered next to the player, immediately branch into a roam or platform hop!
-        this.roamGoal = this._pickRoamGoal();
-        if (this.roamGoal) {
-          this.mode = 'ROAM';
-          this.roamPause = 0;
-          this.modeTimer = rand(7, 13);
-        } else {
-          const lookPt = this._routePointAhead(12) || g.playerPos;
-          this._faceTowards(lookPt.x, lookPt.z, delta, 4);
-          this._play('Idle');
-        }
+        const lookPt = this._routePointAhead(10) || g.playerPos;
+        this._faceTowards(lookPt.x, lookPt.z, delta, 4);
+        this._play('Idle');
         return;
       }
       const far = dT > 5.5 || floor !== this.floor || (g.isSprinting && playerMoving);
@@ -1118,7 +1167,7 @@
 
       let chosen = null;
       for (const c of candidates) {
-        if (!g.gridBlocked(fl, c.x, c.z) && g.gridLOS(fl, g.playerPos, c)) {
+        if (!this._isBathroom(c, fl) && !g.gridBlocked(fl, c.x, c.z) && g.gridLOS(fl, g.playerPos, c)) {
           chosen = c;
           break;
         }
@@ -1132,6 +1181,9 @@
         } else {
           chosen = { x: g.playerPos.x + bx * 3.0, z: g.playerPos.z + bz * 3.0 };
         }
+      }
+      if (this._isBathroom(chosen, fl)) {
+        chosen = this._outsideBathroomPoint(chosen, fl);
       }
 
       const footY = fl * CONFIG_FH();

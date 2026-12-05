@@ -4826,6 +4826,7 @@
       this.isOptionsModalOpen = false;
       this.isSettingsModalOpen = false;
       this.isAboutModalOpen = false;
+      this.isDevModeModalOpen = false;
       this.isSpectatorHudHidden = false;
       this.isQuitting = false;
       this.musicEnabled = (localStorage.getItem('the_museum_music') !== 'false');
@@ -4902,6 +4903,26 @@
         aboutCloseBtn: document.getElementById('about-close-btn'),
         aboutBackBtn: document.getElementById('about-back-btn'),
         aboutBuildTag: document.getElementById('about-build-tag'),
+        devmodeModal: document.getElementById('devmode-modal'),
+        devmodeCloseBtn: document.getElementById('devmode-close-btn'),
+        devmodeDoneBtn: document.getElementById('devmode-done-btn'),
+        devmodeStatus: document.getElementById('devmode-status'),
+        devCollectAllBtn: document.getElementById('dev-collect-all-btn'),
+        devCollectSkipBtn: document.getElementById('dev-collect-skip-btn'),
+        devResetRelicsBtn: document.getElementById('dev-reset-relics-btn'),
+        devVictoryBtn: document.getElementById('dev-victory-btn'),
+        devTpFloor0: document.getElementById('dev-tp-floor-0'),
+        devTpFloor1: document.getElementById('dev-tp-floor-1'),
+        devTpFloor2: document.getElementById('dev-tp-floor-2'),
+        devTpFloor3: document.getElementById('dev-tp-floor-3'),
+        devTpGiftshop: document.getElementById('dev-tp-giftshop'),
+        devTpSaferoom: document.getElementById('dev-tp-saferoom'),
+        devTpFrontdoor: document.getElementById('dev-tp-frontdoor'),
+        devSpawnBeingBtn: document.getElementById('dev-spawn-being-btn'),
+        devToggleFrenzyBtn: document.getElementById('dev-toggle-frenzy-btn'),
+        devKillSmittyBtn: document.getElementById('dev-kill-smitty-btn'),
+        devRefillStatsBtn: document.getElementById('dev-refill-stats-btn'),
+        devToggleGiftVisitedBtn: document.getElementById('dev-toggle-giftvisited-btn'),
         smittyOnBtn: document.getElementById('smitty-on-btn'),
         smittyOffBtn: document.getElementById('smitty-off-btn'),
         optionsSmittyToggleBtn: document.getElementById('options-smitty-toggle-btn'),
@@ -24038,6 +24059,152 @@ window.game = this;
         });
       }
 
+      // Hidden DevMode Modal Listeners
+      if (this.dom.devmodeCloseBtn) {
+        this.dom.devmodeCloseBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.closeDevModeModal();
+        });
+      }
+      if (this.dom.devmodeDoneBtn) {
+        this.dom.devmodeDoneBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.closeDevModeModal();
+        });
+      }
+      if (this.dom.devmodeModal) {
+        this.dom.devmodeModal.addEventListener('click', (e) => {
+          if (e.target === this.dom.devmodeModal) {
+            e.stopPropagation();
+            this.closeDevModeModal();
+          }
+        });
+      }
+      if (this.dom.devCollectAllBtn) {
+        this.dom.devCollectAllBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devCollectAllRelics(true);
+        });
+      }
+      if (this.dom.devCollectSkipBtn) {
+        this.dom.devCollectSkipBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devCollectAllRelics(false);
+        });
+      }
+      if (this.dom.devResetRelicsBtn) {
+        this.dom.devResetRelicsBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devResetRelics();
+        });
+      }
+      if (this.dom.devVictoryBtn) {
+        this.dom.devVictoryBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.closeDevModeModal();
+          this.triggerVictory();
+        });
+      }
+      if (this.dom.devTpFloor0) {
+        this.dom.devTpFloor0.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(0, -10.0, 22.0, 0);
+        });
+      }
+      if (this.dom.devTpFloor1) {
+        this.dom.devTpFloor1.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(1, 0.0, -10.0, 0);
+        });
+      }
+      if (this.dom.devTpFloor2) {
+        this.dom.devTpFloor2.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(2, 0.0, -10.0, 0);
+        });
+      }
+      if (this.dom.devTpFloor3) {
+        this.dom.devTpFloor3.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(3, 8.0, -28.0, 0);
+        });
+      }
+      if (this.dom.devTpGiftshop) {
+        this.dom.devTpGiftshop.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(CONFIG.ATTIC_FLOOR, 17.5, -16.5, Math.PI * 0.65);
+        });
+      }
+      if (this.dom.devTpSaferoom) {
+        this.dom.devTpSaferoom.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToSafeRoom();
+        });
+      }
+      if (this.dom.devTpFrontdoor) {
+        this.dom.devTpFrontdoor.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.devTeleportToFloor(0, -10.0, 22.5, Math.PI);
+        });
+      }
+      if (this.dom.devSpawnBeingBtn) {
+        this.dom.devSpawnBeingBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.finalFight) {
+            this.finalFight.spawn();
+          }
+          this.updateDevModeStatus();
+        });
+      }
+      if (this.dom.devToggleFrenzyBtn) {
+        this.dom.devToggleFrenzyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.smittyFrenzyActivated) {
+            this.clearCuratorFrenzyEffects();
+            this.smittyFrenzyActivated = false;
+            this.smittyHp = CONFIG.SMITTY.MAX_HP;
+            this.smittyState = 'PATROL';
+            this.pickNextPatrolNode();
+          } else {
+            this.activateCuratorFrenzy();
+          }
+          this.updateDevModeStatus();
+        });
+      }
+      if (this.dom.devKillSmittyBtn) {
+        this.dom.devKillSmittyBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.smittyState === 'DEAD' || this.smittyState === 'RESPAWNING') {
+            this.smittyRespawnTimer = 0.05;
+            this.smittyState = 'RESPAWNING';
+          } else {
+            this.damageSmitty((this.smittyHp || 160) + 999);
+          }
+          this.updateDevModeStatus();
+        });
+      }
+      if (this.dom.devRefillStatsBtn) {
+        this.dom.devRefillStatsBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.health = CONFIG.PLAYER.MAX_HEALTH;
+          this.stamina = CONFIG.PLAYER.MAX_STAMINA;
+          this.sprintExhausted = false;
+          this.ammoInMag = CONFIG.WEAPON.MAG_CAPACITY;
+          this.reserveAmmo = 99;
+          if (this.dom.reloadWarning) this.dom.reloadWarning.classList.add('hidden');
+          this.updateHud();
+          this.updateDevModeStatus();
+        });
+      }
+      if (this.dom.devToggleGiftVisitedBtn) {
+        this.dom.devToggleGiftVisitedBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.hasVisitedGiftShop = !this.hasVisitedGiftShop;
+          this.giftShopDoorEventTriggered = false;
+          this.updateDevModeStatus();
+        });
+      }
+
       // Curator Mode Toggles: Survival Horror vs Daytime Museum Tour
       const handleSmittyToggle = (enabled) => {
         this.setSmittyMode(enabled);
@@ -24157,7 +24324,7 @@ window.game = this;
       });
 
       window.addEventListener('click', () => {
-        if (this.gameStarted && !this.isExaminingArt && !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
+        if (this.gameStarted && !this.isExaminingArt && !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isDevModeModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
           if (!this.isPointerLocked && !this.isNativeLocked) {
             this.requestNativeOrBrowserLock();
           }
@@ -24186,10 +24353,12 @@ window.game = this;
           if (this.dom.optionsModal) this.dom.optionsModal.classList.add('hidden');
           if (this.dom.settingsModal) this.dom.settingsModal.classList.add('hidden');
           if (this.dom.aboutModal) this.dom.aboutModal.classList.add('hidden');
+          if (this.dom.devmodeModal) this.dom.devmodeModal.classList.add('hidden');
           this.isPaused = false;
           this.isOptionsModalOpen = false;
           this.isSettingsModalOpen = false;
           this.isAboutModalOpen = false;
+          this.isDevModeModalOpen = false;
           if (wasPaused && this.audio) {
             this.audio.fadeOutMenuMusic(0.45);
             this.audio.resumeGameplayAudio();
@@ -24206,7 +24375,7 @@ window.game = this;
             return;
           }
           if (this.gameStarted && !this.isGameOver && !this.isVictory && !this.isExaminingArt &&
-              !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
+              !this.isExaminingGiftShop && !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isAboutModalOpen && !this.isDevModeModalOpen && !this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
             this.pauseGame();
             this.lastPointerLockExitTime = performance.now();
           }
@@ -24246,7 +24415,7 @@ window.game = this;
       });
 
       window.addEventListener('mousemove', (e) => {
-        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene || (this.beingDoorEvent && this.beingDoorEvent.active)) {
+        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isDevModeModalOpen || this.isPlayingCutscene || (this.beingDoorEvent && this.beingDoorEvent.active)) {
           this.lastClientX = null;
           this.lastClientY = null;
           return;
@@ -24268,13 +24437,13 @@ window.game = this;
 
       window.addEventListener('wheel', (e) => {
         if (!this.gameStarted || !this.isThirdPersonView() || this.isPaused || this.isGameOver || this.isVictory ||
-            this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
+            this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isDevModeModalOpen || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
         e.preventDefault();
         this.zoomThirdPersonCamera(e.deltaY);
       }, { passive: false });
 
       window.addEventListener('mousedown', (e) => {
-        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isPlayingCutscene || this.isRelicCutscenePending || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
+        if (!this.gameStarted || this.isPaused || this.isGameOver || this.isVictory || this.isExaminingArt || this.isExaminingGiftShop || this.isObjectiveModalOpen || this.isOptionsModalOpen || this.isSettingsModalOpen || this.isAboutModalOpen || this.isDevModeModalOpen || this.isPlayingCutscene || this.isRelicCutscenePending || (this.beingDoorEvent && this.beingDoorEvent.active)) return;
 
         // Ensure browser lock is requested if not locked, without blocking gameplay action
         if (!this.isPointerLocked && !this.isNativeLocked) {
@@ -24385,6 +24554,24 @@ window.game = this;
             }
             return;
           }
+
+          // Hidden DevMode options menu: pressing '.' (Period) while in Spectator Mode
+          if ((e.code === 'Period' || e.key === '.') && !e.repeat) {
+            e.preventDefault();
+            if (this.gameStarted) {
+              if (this.isDevModeModalOpen) this.closeDevModeModal();
+              else this.openDevModeModal();
+            }
+            return;
+          }
+        }
+
+        if (this.isDevModeModalOpen) {
+          if ((e.code === 'Period' || e.key === '.' || e.code === 'Escape') && !e.repeat) {
+            e.preventDefault();
+            this.closeDevModeModal();
+          }
+          return;
         }
 
         if (!e.metaKey) {
@@ -24400,7 +24587,7 @@ window.game = this;
           e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight'
         );
         if (isMovementOrActionKey && this.gameStarted && !this.isPaused && !this.isExaminingArt && !this.isExaminingGiftShop &&
-            !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
+            !this.isObjectiveModalOpen && !this.isOptionsModalOpen && !this.isSettingsModalOpen && !this.isDevModeModalOpen && !this.isGameOver && !this.isVictory && !(this.beingDoorEvent && this.beingDoorEvent.active)) {
           if (!this.isPointerLocked && !this.isNativeLocked) {
             this.requestNativeOrBrowserLock();
           }
@@ -24479,6 +24666,8 @@ window.game = this;
             this.closeSettingsModal();
           } else if (this.isAboutModalOpen) {
             this.closeAboutModal();
+          } else if (this.isDevModeModalOpen) {
+            this.closeDevModeModal();
           } else if (this.gameStarted) {
             // Escape only pauses the game, never unpauses (disabled during cutscene)
             if (!this.isPaused && !this.isPlayingCutscene && !this.isRelicCutscenePending) {
@@ -24912,6 +25101,174 @@ window.game = this;
         if (this.gameStarted && !this.isExaminingArt && !this.isObjectiveModalOpen && !this.isGameOver && !this.isVictory) {
           this.requestNativeOrBrowserLock();
         }
+      }
+    }
+
+    updateDevModeStatus() {
+      if (!this.dom.devmodeStatus) return;
+      const floorNames = ['1ST FLOOR', '2ND FLOOR', '3RD FLOOR', '4TH FLOOR', 'GIFT SHOP'];
+      const floorLabel = this.isSafeRoomActive ? 'SAFEROOM' : (floorNames[this.playerFloor] || `FLOOR ${this.playerFloor + 1}`);
+      this.dom.devmodeStatus.textContent =
+        `Location: ${floorLabel} | Relics: ${this.relicsCollected}/${CONFIG.TOTAL_RELICS} | Gift Shop Visited: ${this.hasVisitedGiftShop ? 'YES' : 'NO'} | Frenzy: ${this.smittyFrenzyActivated ? 'ON' : 'OFF'}`;
+    }
+
+    openDevModeModal() {
+      this.isDevModeModalOpen = true;
+      this.keys = {};
+      this.isSprinting = false;
+      this.releaseNativeOrBrowserLock();
+      this.updateDevModeStatus();
+      if (this.dom.devmodeModal) this.dom.devmodeModal.classList.remove('hidden');
+    }
+
+    closeDevModeModal() {
+      this.isDevModeModalOpen = false;
+      if (this.dom.devmodeModal) this.dom.devmodeModal.classList.add('hidden');
+      if (this.gameStarted && !this.isExaminingArt && !this.isObjectiveModalOpen && !this.isGameOver && !this.isVictory && !this.isPlayingCutscene) {
+        this.requestNativeOrBrowserLock();
+      }
+    }
+
+    devCollectAllRelics(withCutscene = true) {
+      if (this.relics) {
+        for (const relic of this.relics) {
+          relic.collected = true;
+          if (relic.mesh) relic.mesh.visible = false;
+          if (relic.glowLight) relic.glowLight.intensity = 0;
+          const itemEl = document.getElementById(`relic-item-${relic.id}`);
+          if (itemEl) {
+            itemEl.classList.add('completed');
+            itemEl.innerHTML = `<span class="relic-num">${relic.id}.</span> <span class="relic-name">${relic.name}</span>`;
+          }
+        }
+      }
+      this.relicsCollected = CONFIG.TOTAL_RELICS;
+      this.hasPlayedAllRelicsCutscene = false;
+      this.isRelicCutscenePending = false;
+      this.updateHud();
+      this.closeDevModeModal();
+
+      if (withCutscene) {
+        this.unsealExitDoors();
+      } else {
+        this.exitUnlocked = true;
+        this.exitDoorsOpening = true;
+        if (this.exitDoorCollider) {
+          this.exitDoorCollider.minX = 0;
+          this.exitDoorCollider.maxX = 0;
+        }
+        if (this.finalFight && !this.finalFight.active) {
+          this.finalFight.spawn();
+        }
+        this.activateCuratorFrenzy();
+      }
+    }
+
+    devResetRelics() {
+      if (this.relics) {
+        for (const relic of this.relics) {
+          relic.collected = false;
+          const itemEl = document.getElementById(`relic-item-${relic.id}`);
+          if (itemEl) {
+            itemEl.classList.remove('completed');
+            itemEl.innerHTML = `<span class="relic-num">${relic.id}.</span> <span class="relic-name">${T('relic.undiscovered', 'Undiscovered')}</span>`;
+          }
+        }
+      }
+      this.relicsCollected = 0;
+      this.hasPlayedAllRelicsCutscene = false;
+      this.isRelicCutscenePending = false;
+      this.exitUnlocked = false;
+      this.exitDoorsOpening = false;
+      this.hasVisitedGiftShop = false;
+      this.giftShopDoorEventTriggered = false;
+      if (this.leftDoorPivot) this.leftDoorPivot.rotation.y = 0;
+      if (this.rightDoorPivot) this.rightDoorPivot.rotation.y = 0;
+      if (this.exitDoorCollider) {
+        this.exitDoorCollider.minX = -11.45;
+        this.exitDoorCollider.maxX = -8.55;
+      }
+
+      this.clearCuratorFrenzyEffects();
+      this.smittyFrenzyActivated = false;
+      this.smittyHp = CONFIG.SMITTY.MAX_HP;
+      this.smittyState = 'PATROL';
+      this.smittyStunTimer = 0;
+      if (this.pickNextPatrolNode) this.pickNextPatrolNode();
+
+      if (this.finalFight) {
+        this.finalFight.active = false;
+        this.finalFight.mode = 'ROAM';
+        if (this.finalFight.root) this.finalFight.root.visible = false;
+      }
+
+      this.updateRelicFloorVisibility();
+      this.updateHud();
+      this.updateDevModeStatus();
+    }
+
+    devTeleportToFloor(floorIdx, x, z, yaw = 0) {
+      if (this.isSafeRoomActive) {
+        this.isSafeRoomActive = false;
+        this.playerOnMountain = false;
+        if (this.safeRoomSanctuary && this.safeRoomSanctuary.group) {
+          this.safeRoomSanctuary.group.visible = false;
+        }
+        if (this.camera) {
+          this.camera.far = 150;
+          this.camera.updateProjectionMatrix();
+        }
+        if (this.audio) {
+          if (this.audio.setWaterfallVolume) this.audio.setWaterfallVolume(0.0, 0.4);
+          if (this.audio.stopEtherealNatureAmbience) this.audio.stopEtherealNatureAmbience();
+          if (this.audio.resumeGameplayAudio) this.audio.resumeGameplayAudio();
+        }
+        if (this.scene) {
+          if (this._activeSafeRoomFog) {
+            this.scene.fog = this._activeSafeRoomFog;
+          } else if (!this.scene.fog) {
+            this.scene.fog = new THREE.FogExp2(0x05070c, 0.032);
+          }
+          if (this.scene.fog && this._preSafeRoomFog) {
+            this.scene.fog.color.setHex(this._preSafeRoomFog.color);
+            this.scene.fog.density = this._preSafeRoomFog.density;
+          }
+          if (this._preSafeRoomBg !== undefined && this.scene.background) {
+            this.scene.background.setHex(this._preSafeRoomBg);
+          }
+        }
+      }
+
+      this.playerFloor = floorIdx;
+      this.playerPos.set(x, floorIdx * CONFIG.FLOOR_HEIGHT + CONFIG.PLAYER.CAMERA_HEIGHT, z);
+      this.playerYaw = yaw;
+      this.playerPitch = 0;
+      this.playerVelocity.set(0, 0, 0);
+      this.ladderClimb = null;
+      this.playerStairState = { active: null, baseFloor: floorIdx };
+      this.isGrounded = true;
+      this.isFalling = false;
+
+      if (floorIdx === CONFIG.ATTIC_FLOOR) {
+        this.hasVisitedGiftShop = true;
+      }
+
+      this.updateRelicFloorVisibility();
+      this.showFloorNotification(floorIdx);
+      if (this.updateGiftShopAudio) this.updateGiftShopAudio();
+      if (this.updateGiftShopSecurityCamera) this.updateGiftShopSecurityCamera();
+
+      if (this.camera) {
+        this.camera.position.copy(this.playerPos);
+        this.camera.rotation.set(this.playerPitch, this.playerYaw, 0, 'YXZ');
+      }
+      this.closeDevModeModal();
+    }
+
+    devTeleportToSafeRoom() {
+      this.closeDevModeModal();
+      if (!this.isSafeRoomActive) {
+        this.teleportToNatureSafeRoom();
       }
     }
 
@@ -29217,7 +29574,6 @@ window.game = this;
       if (this.audio && this.audio.playSmittyFrenzyAwaken) {
         this.audio.playSmittyFrenzyAwaken();
       }
-      this.showSystemNotification('THE CURATOR IS ENRAGED — ESCAPE!', 4500);
     }
 
     damageSmitty(amount, hitPoint = null, shotDir = null) {
